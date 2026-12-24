@@ -23,13 +23,14 @@ ICI = Path(__file__).resolve().parent
 sys.path.insert(0, str(ICI))
 import contentrewards   # noqa: E402
 import creer as CR      # noqa: E402  (charge aussi le .env)
+import decouverte as D  # noqa: E402
 import etat as E        # noqa: E402
 import fiche as F       # noqa: E402
 
 PORT = 8770
 GARDE_JOURS = 7                 # un clip refuse ou soumis libere ensuite la carte du Pi
 app = Flask(__name__, static_folder=None)
-app.config["MAX_CONTENT_LENGTH"] = 20_000
+app.config["MAX_CONTENT_LENGTH"] = 300_000
 travaux: queue.Queue = queue.Queue()
 _verrou, _rendu = threading.Lock(), threading.Lock()
 _travail: dict = {}             # ce que l'appli montre pendant une creation
@@ -94,8 +95,59 @@ def _budget(f: dict) -> dict:
 @app.get("/api/campagnes")
 def campagnes():
     return jsonify([{"id": f["id"], "nom": f["nom"], "url": f["url"], "sources": f["sources_autorisees"],
-                     "reste": e.get("reste"), "total": e.get("total"), "arret": F.raison_d_arret(f, e), "auto": contentrewards.connecte()}
-                    for f in E.fiches() for e in [_budget(f)]])
+                     "reste": e.get("reste"), "total": e.get("total"), "arret": F.raison_d_arret(f, e), "auto": contentrewards.connecte(),
+                     "regles": f["consignes"] + [f"Interdit : {x}" for x in f.get("interdits", [])], "a_lire": f.get("a_lire", []),
+                     "audience": f.get("audience"), "vues_min": f.get("vues_min"), "sans_video": bool(f.get("auto") and not f["videos"]),
+                     "a_coller": bool(f.get("a_coller")), "collees": bool(F.regles(f["id"]))}
+                    for f in E.toutes() if f.get("active", True) or f.get("auto")      # rejointe mais inutilisable : on dit pourquoi
+                    for e in [_budget(f) if f.get("active", True) and not f.get("fermee") else {}]])
+
+
+@app.get("/api/decouverte")
+def decouverte():
+    """Les campagnes a rejoindre. Ouvrir l'onglet suffit a reperer celles qui viennent de l'etre."""
+    return jsonify(recherche=_actualiser(), propositions=D.propositions(), quand=D.lire()["quand"])
+
+
+_dernier = [0.0]
+_actif = threading.Event()
+
+
+@app.post("/api/regles/<nom>")
+def regles(nom: str):
+    """Les regles copiees depuis la page de la campagne, relues aussitot."""
+    f, texte = E.fiche(nom), str((request.get_json(silent=True) or {}).get("texte", "")).strip()
+    if not f:
+        return jsonify(erreur="Campagne inconnue."), 404
+    if not 40 <= len(texte) <= 60_000:
+        return jsonify(erreur="Ce texte est trop court ou trop long pour être des règles."), 400
+    F.AUTO.mkdir(parents=True, exist_ok=True)
+    tmp = F.AUTO / f"{nom}.txt.tmp"
+    tmp.write_text(texte, encoding="utf-8")
+    tmp.replace(F.AUTO / f"{nom}.txt")
+    if not f.get("auto"):                       # fiche faite a la main : seuls les liens servent
+        return jsonify(ok=True, videos=len(contentrewards.liens_du_brief(f, {})))
+    _dernier[0] = 0
+    return jsonify(ok=True, recherche=_actualiser())
+
+
+def _actualiser() -> bool:
+    """Vrai pendant la recherche. Au plus une par minute, sans bloquer l'appli."""
+    with _verrou:
+        if _actif.is_set() or time.time() - _dernier[0] < 60:
+            return _actif.is_set()
+        _dernier[0] = time.time()
+        _actif.set()
+
+    def tache():
+        try:
+            D.actualiser(lambda t: print(t, flush=True), vieux=12 * 3600)
+        except Exception as e:                  # noqa: BLE001 (le serveur doit survivre)
+            print(f"{type(e).__name__} : {e}", flush=True)
+        finally:
+            _actif.clear()
+    threading.Thread(target=tache, daemon=True).start()
+    return True
 
 
 @app.get("/api/etat")

@@ -67,6 +67,7 @@ echo "== Verification"
 "$python" campagnes/test_campagnes.py
 "$python" campagnes/test_appli.py
 "$python" campagnes/test_quotidien.py
+"$python" campagnes/test_decouverte.py
 
 if [ ! -f contentrewards.json ]; then
     echo "== Connexion a Content Rewards"

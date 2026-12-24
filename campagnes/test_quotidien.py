@@ -58,6 +58,9 @@ class Base(unittest.TestCase):
                   mock.patch.object(Q.time, "sleep", lambda s: None)):
             c.start()
             self.addCleanup(c.stop)
+        for c in (mock.patch.object(F, "AUTO", t / "auto"), mock.patch.object(Q.D, "actualiser", lambda *a, **k: None)):
+            c.start()
+            self.addCleanup(c.stop)
         self.addCleanup(self.tmp.cleanup)
 
     def clip(self, jeton="aaa", etat="accepte", score=90, **plus):
@@ -205,6 +208,47 @@ class Videos(Base):
         self.assertIn("1 video(s) dans le brief", " ".join(self.lignes))
 
 
+class Plusieurs(Base):
+    def auto(self, nom, **k):
+        F.AUTO.mkdir(exist_ok=True)
+        E.ecrire(F.AUTO / f"{nom}.json", {**F.charger("nba-france"), "id": nom, "nom": nom, "auto": True, "cmp": f"cmp_{nom}",
+                                          "videos": [f"https://www.youtube.com/@{nom}"], "videos_exclues": [], **k})
+
+    def matin(self, refuse=(), repond=True):
+        faits = []
+        def creer(f, lien):
+            faits.append(f["id"])
+            if f["id"] in refuse:
+                return False
+            d = E.DOSSIER / f["id"]
+            d.mkdir(exist_ok=True)
+            (d / f"{len(faits)}.mp4").write_bytes(b"x")
+            E.ecrire(d / f"{SRC.cle(lien)}.json", {"campagne": f["id"], "source": lien, "genere": "", "clips": [
+                {"fichier": f"{len(faits)}.mp4", "titre": "T", "score": 1, "jeton": f"j{len(faits)}", "etat": "a_valider", "legendes": {}}]})
+            return True
+        with mock.patch.object(Q, "_creer", creer), mock.patch.object(Q, "_appli_repond", lambda: repond), \
+                mock.patch.object(SRC, "deplier", lambda l: [{"lien": f"{l}/v{i}", "titre": f"{l} {i}", "duree": 60} for i in range(3)]), \
+                mock.patch.object(SRC, "apercu", mock.Mock(side_effect=ValueError)):
+            Q.approvisionner()
+        return faits
+
+    def test_a_tour_de_role(self):
+        self.auto("a"), self.auto("b"), self.auto("c", active=False), self.auto("d", fermee=True)
+        self.assertEqual(self.matin(), ["a", "b", "a", "b"])
+        self.assertEqual(self.matin(), [])                      # quatre clips attendent deja
+
+    def test_une_panne_ne_bloque_pas_les_autres(self):
+        self.auto("a"), self.auto("b")
+        self.assertEqual(self.matin(refuse=("a",)), ["a", "b", "a", "b"])
+        [p.unlink() for p in (E.DOSSIER / "b").glob("*")]
+        self.assertEqual(self.matin(refuse=("a", "b"), repond=False), ["a"])
+
+    def test_seulement_les_plateformes_financees(self):
+        self.clip()
+        with mock.patch.object(F, "etat_en_ligne", lambda f, pause=0: {**OUVERTE, "plateformes": ["tiktok", "instagram"]}):
+            Q.publier()
+        self.assertEqual((self.postes, self.lire()["etat"]), (["instagram"], "soumis"))
+
 class Connexion(unittest.TestCase):
     def reponse(self, code, d):
         return mock.Mock(ok=code < 400, status_code=code, json=lambda: d)
@@ -225,6 +269,19 @@ class Connexion(unittest.TestCase):
             self.assertEqual(sum(u.endswith("/token") for u, _ in envois), 1)
             self.assertEqual(json.loads(CR.ACCES.read_text())["renouvellement"], "r2")
             self.assertEqual(CR.ACCES.stat().st_mode & 0o777, 0o600)
+            with mock.patch.object(CR.requests, "post", post):          # un autre programme reprend le meme acces
+                CR.Session().campagnes()
+            self.assertEqual(sum(u.endswith("/token") for u, _ in envois), 1)
+            def perime(url, **k):                                       # refuse une fois : un acces neuf, puis ca passe
+                if not url.endswith("/token") and k["headers"]["Authorization"] == "Bearer a" and len(refus) < 1:
+                    refus.append(1)
+                    return self.reponse(401, {})
+                return post(url, **k)
+            refus = []
+            with mock.patch.object(CR.requests, "post", perime):
+                self.assertEqual(CR.Session().campagnes(), [CMP])
+            self.assertEqual(sum(u.endswith("/token") for u, _ in envois), 2)
+            CR._garder({"client": "c", "renouvellement": "r1"})
             with mock.patch.object(CR.requests, "post", lambda u, **k: self.reponse(400, {"error": "invalid_grant"})):
                 self.assertRaises(CR.Deconnecte, CR.Session().campagnes)
 

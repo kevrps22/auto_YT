@@ -129,11 +129,41 @@ def alleger(video: Path) -> Path:
     return dst
 
 
-def demander(f: dict, video: Path, titre: str, duree: float, n: int) -> list:
+def _client(patience: int):
+    """`patience` : secondes par modele. Un modele sature peut sinon ne jamais repondre."""
     if not os.getenv("GEMINI_API_KEY"):
         raise RuntimeError("GEMINI_API_KEY absente du .env")
     from google import genai
-    client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
+    from google.genai import types
+    return genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options=types.HttpOptions(timeout=patience * 1000))
+
+
+def _generer(client, contenu: list):
+    """La reponse JSON du premier modele disponible."""
+    for m in C.GEMINI_MODELS:
+        try:
+            r = client.models.generate_content(model=m, contents=contenu)
+            print(f"[choix] modele {m}")
+            return C._json(r.text)
+        except Exception as e:                      # noqa: BLE001 (l'API leve large)
+            if "Timeout" in type(e).__name__ or any(x in str(e) for x in ("RESOURCE_EXHAUSTED", "DEADLINE", "504", "429", "NOT_FOUND", "404",
+                                         "UNAVAILABLE", "503", "INTERNAL", "500")):
+                print(f"[choix] {m} indispo -> suivant")
+                continue
+            raise
+    raise RuntimeError("Tous les modeles Gemini sont epuises.")
+
+
+def interroger(texte: str):
+    """Une question sans video. Toute panne de Gemini devient une RuntimeError."""
+    try:
+        return _generer(_client(100), [texte])
+    except Exception as e:                          # noqa: BLE001
+        raise RuntimeError(f"Gemini : {str(e)[:200]}") from None
+
+
+def demander(f: dict, video: Path, titre: str, duree: float, n: int) -> list:
+    client = _client(900)
     envoi = client.files.upload(file=str(alleger(video)))
     try:
         for _ in range(60):
@@ -143,17 +173,6 @@ def demander(f: dict, video: Path, titre: str, duree: float, n: int) -> list:
             envoi = client.files.get(name=envoi.name)
         if envoi.state.name != "ACTIVE":
             raise RuntimeError(f"Gemini n'a pas pu lire la video ({envoi.state.name})")
-        for m in C.GEMINI_MODELS:
-            try:
-                r = client.models.generate_content(model=m, contents=[envoi, consigne(f, titre, duree, n)])
-                print(f"[choix] modele {m}")
-                return C._json(r.text)
-            except Exception as e:                      # noqa: BLE001 (l'API leve large)
-                if any(x in str(e) for x in ("RESOURCE_EXHAUSTED", "429", "NOT_FOUND", "404",
-                                             "UNAVAILABLE", "503", "INTERNAL", "500")):
-                    print(f"[choix] {m} indispo -> suivant")
-                    continue
-                raise
-        raise RuntimeError("Tous les modeles Gemini sont epuises.")
+        return _generer(client, [envoi, consigne(f, titre, duree, n)])
     finally:
         client.files.delete(name=envoi.name)            # la video ne reste pas chez Google

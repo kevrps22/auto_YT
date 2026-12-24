@@ -50,6 +50,10 @@ class Refus(RuntimeError):
         self.code = code
 
 
+class Perime(Refus):
+    pass
+
+
 def connecte() -> bool:
     return ACCES.exists()
 
@@ -83,6 +87,9 @@ class Session:
         with ACCES.with_suffix(".lock").open("w") as verrou:
             fcntl.flock(verrou, fcntl.LOCK_EX)
             d = json.loads(ACCES.read_text(encoding="utf-8"))      # relu : un autre programme a pu le changer
+            if d.get("acces") and time.time() < d.get("expire", 0):     # l'appli et le soir se le partagent
+                self.jeton, self.expire = d["acces"], d["expire"]
+                return self.jeton
             r = requests.post(f"{AUTH}/token", timeout=40, data={
                 "grant_type": "refresh_token", "refresh_token": d["renouvellement"], "client_id": d["client"],
                 "resource": MCP})
@@ -91,8 +98,9 @@ class Session:
             if not r.ok:
                 raise _erreur(r)
             j = r.json()
-            _garder({**d, "renouvellement": j.get("refresh_token") or d["renouvellement"]})
-        self.jeton, self.expire = j["access_token"], time.time() + min(j.get("expires_in", 600), 600) - 90
+            self.jeton, self.expire = j["access_token"], time.time() + min(j.get("expires_in", 600), 600) - 90
+            _garder({**d, "renouvellement": j.get("refresh_token") or d["renouvellement"],
+                     "acces": self.jeton, "expire": self.expire})
         self._appel("initialize", {"protocolVersion": VERSION, "capabilities": {},
                                    "clientInfo": {"name": "clipper", "version": "1.0"}})
         return self.jeton
@@ -104,6 +112,8 @@ class Session:
             entetes["MCP-Protocol-Version"] = VERSION
         r = requests.post(MCP, timeout=70, headers=entetes, json={
             "jsonrpc": "2.0", "id": self.num, "method": methode, "params": params})
+        if r.status_code == 401:
+            raise Perime("401", "acces refuse")
         if not r.ok:
             raise _erreur(r)
         d = r.json()
@@ -113,7 +123,15 @@ class Session:
 
     def outil(self, nom: str, but: str, **args) -> dict:
         self._acces()
-        r = self._appel("tools/call", {"name": nom, "arguments": {"intent": but, **args}})
+        try:
+            r = self._appel("tools/call", {"name": nom, "arguments": {"intent": but, **args}})
+        except Perime:                      # acces partage devenu invalide : on en prend un neuf, une fois
+            d = json.loads(ACCES.read_text(encoding="utf-8"))
+            if d.get("acces") == self.jeton:
+                _garder({**d, "expire": 0})
+            self.jeton = ""
+            self._acces()
+            r = self._appel("tools/call", {"name": nom, "arguments": {"intent": but, **args}})
         texte = next((c.get("text", "") for c in r.get("content", []) if c.get("type") == "text"), "")
         if r.get("isError"):
             try:
@@ -145,7 +163,9 @@ class Session:
 
 
 def trouver(f: dict, campagnes: list[dict]) -> dict | None:
-    """La campagne de la fiche parmi celles que le compte a rejointes : meme nom, une seule."""
+    """La campagne de la fiche parmi celles que le compte a rejointes : son numero, sinon son nom."""
+    if f.get("cmp"):
+        return next((c for c in campagnes if c["id"] == f["cmp"]), None)
     nom = lambda t: " ".join(t.casefold().split())
     c = [c for c in campagnes if nom(c["name"]) == nom(f["nom"])]
     return c[0] if len(c) == 1 else None
@@ -154,7 +174,7 @@ def trouver(f: dict, campagnes: list[dict]) -> dict | None:
 def liens_du_brief(f: dict, campagne: dict) -> list[str]:
     """Les videos fournies, dans l'ordre du brief (les nouvelles d'abord). Le brief est
     un texte ecrit par d'autres : on n'en tire que des liens vers les sites de la fiche."""
-    texte, out = html.unescape(campagne.get("description") or ""), []
+    texte, out = html.unescape(campagne.get("description") or "") + "\n" + F.regles(f["id"]), []
     for l in re.findall(r"https://(?:(?!https://)[^\s\"'<>()\[\]\\])+", texte):    # parfois colles l'un a l'autre
         l = l.rstrip(".,;")
         if F.source_autorisee(f, l) and l not in out:

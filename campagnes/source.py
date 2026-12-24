@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import time
@@ -46,6 +47,51 @@ def apercu(lien: str) -> dict:
         return {"titre": lien, "duree": 0, "l": 9, "h": 16}
     i = sonder(url)
     return {"titre": titre or lien, "duree": i["duree"], "l": i["l"], "h": i["h"]}
+
+
+YT = {"quiet": True, "no_warnings": True, "noprogress": True, "retries": 20, "fragment_retries": 20, "socket_timeout": 60}
+LONGUE, FENETRE = 40 * 60, 30 * 60      # au-dela, on ne prend qu'une demi-heure : la meilleure
+DURES = ("clipro.tv",)                  # hotes lus sans yt-dlp
+
+
+def _yt_dlp(lien: str) -> bool:
+    u = urlparse(lien)
+    return not u.path.lower().endswith(".mp4") and not (u.hostname or "").endswith(DURES)
+
+
+def deplier(lien: str, n: int = 15) -> list[dict]:
+    """Une chaine, une playlist ou un dossier donne ses videos les plus recentes ; une video, elle-meme."""
+    if not _yt_dlp(lien):
+        return [{"lien": lien}]
+    import yt_dlp
+    u = urlparse(lien)
+    if (u.hostname or "").endswith("youtube.com") and re.fullmatch(r"/(@[^/]+|(channel|c|user)/[^/]+)/?", u.path):
+        lien = lien.split("?")[0].rstrip("/") + "/videos"
+    with yt_dlp.YoutubeDL({**YT, "extract_flat": "in_playlist", "playlistend": n}) as y:
+        d = y.extract_info(lien, download=False)
+    if d.get("_type") != "playlist":
+        return [{"lien": lien, "titre": d.get("title") or lien, "duree": d.get("duration") or 0}]
+    hote, out = _domaine(lien), []
+    for e in list(d.get("entries") or [])[:n]:
+        v = (e or {}).get("url") or ""
+        if _domaine(v) == hote and (e.get("duration") or 60) >= 30 and e.get("live_status") not in ("is_live", "is_upcoming"):
+            out.append({"lien": v, "titre": e.get("title") or v, "duree": e.get("duration") or 0})
+    return out
+
+
+def _domaine(lien: str) -> str:
+    return ".".join((urlparse(lien).hostname or "").lower().split(".")[-2:])
+
+
+def fenetre(info: dict) -> tuple[float, float] | None:
+    """La demi-heure la plus revue par le public (donnee de YouTube), sinon apres l'introduction."""
+    duree = info.get("duration") or 0
+    if duree <= LONGUE:
+        return None
+    carte, fin = info.get("heatmap") or [], duree - FENETRE
+    poids = lambda a: sum(h["value"] * max(0, min(h["end_time"], a + FENETRE) - max(h["start_time"], a)) for h in carte)
+    debut = max((min(fin, i * 300) for i in range(int(fin // 300) + 2)), key=poids) if carte else min(fin, duree * .05)
+    return debut, debut + FENETRE
 
 
 def _direct(url: str, dst: Path) -> None:
@@ -118,11 +164,21 @@ def recuperer(f: dict, lien: str, dossier: Path) -> tuple[Path, str]:
         _direct(lien, dst)
     else:                                       # YouTube, Google Drive, Vimeo...
         import yt_dlp
-        opts = {"format": "bv*[height<=1920][ext=mp4]+ba[ext=m4a]/b", "quiet": True,
+        # 1080p sur le petit cote, en H.264 : le Pi met une eternite a relire les autres
+        opts = {**YT, "format": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/b", "format_sort": ["res:1080", "vcodec:h264"],
                 "merge_output_format": "mp4", "outtmpl": str(dst.with_suffix(".%(ext)s")),
                 "noplaylist": True, "max_filesize": int(TAILLE_MAX)}
+        with yt_dlp.YoutubeDL({**YT, "noplaylist": True}) as y:
+            vue = y.extract_info(lien, download=False)
+        if vue.get("_type") == "playlist":
+            raise ValueError("ce lien mene a plusieurs videos : ouvre celle que tu veux et colle son lien")
+        titre, f_ = vue.get("title", ""), fenetre(vue)
+        if f_:
+            opts["download_ranges"] = yt_dlp.utils.download_range_func(None, [f_])
+        if shutil.disk_usage(dossier).free < 2.5e9:
+            raise ValueError("plus assez de place sur le disque")
         with yt_dlp.YoutubeDL(opts) as y:
-            titre = y.extract_info(lien, download=True).get("title", "")
+            y.download([lien])
         if not dst.exists():
             raise ValueError("yt-dlp n'a pas produit de mp4")
     info.write_text(json.dumps({"lien": lien, "titre": titre}, ensure_ascii=False), encoding="utf-8")

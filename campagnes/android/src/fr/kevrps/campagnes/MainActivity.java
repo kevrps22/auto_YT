@@ -73,7 +73,7 @@ public class MainActivity extends Activity {
 
     private void chercher(String saisie) {
         new Thread(() -> {
-            String a = saisie == null ? Recherche.surLeWifi(this) : Recherche.essayer(normaliser(saisie)) ? normaliser(saisie) : null;
+            String a = saisie == null ? Recherche.surLeWifi(this) : Recherche.insister(normaliser(saisie)) ? normaliser(saisie) : null;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 if (a != null) retenir(a);

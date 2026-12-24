@@ -1,8 +1,8 @@
 # Campagnes Content Rewards
 
-Une fiche par campagne dans `fiches/`. Le code ne connaît aucune campagne en
-particulier : pour en ajouter une, copier une fiche existante et la remplir avec
-le brief.
+Une fiche par campagne. Le code ne connaît aucune campagne en particulier : les fiches
+s'écrivent toutes seules (voir ci-dessous). Une fiche faite à la main dans `fiches/`
+passe toujours devant.
 
 ```bash
 python campagnes/creer.py --liste
@@ -10,6 +10,7 @@ python campagnes/creer.py nba-france "<lien d'une vidéo fournie>"
 python campagnes/test_campagnes.py
 python campagnes/test_appli.py
 python campagnes/test_quotidien.py
+python campagnes/test_decouverte.py
 ```
 
 - **Rien n'est publié sans ton OK** dans l'appli. Les clips sortent dans `media/campagnes/`,
@@ -21,12 +22,39 @@ python campagnes/test_quotidien.py
   de la fiche et sont posés par le code, jamais par Gemini.
 - `active: false` met une fiche en pause ; `note` dit pourquoi.
 
+## Trouver des campagnes
+
+`decouverte.py`, chaque matin et quand on ouvre l'onglet « Campagnes » :
+
+1. **Proposer** : il lit la liste publique de Content Rewards (une centaine de campagnes),
+   écarte celles sur candidature, sans YouTube ni Instagram, presque vides, ou sur un sujet
+   trop encadré en France (jeux d'argent, crypto, placements, minceur, adulte). Gemini juge
+   le reste, puis la page de chaque candidate est contrôlée : tarif réel **pour des vues de
+   France**, minimum de vues (5 000 au plus), budget restant par plateforme.
+2. **Rejoindre** : à la main, sur leur site. Leur accès officiel ne le permet pas, et le
+   brief n'est visible qu'après.
+3. **Préparer** : il repère la campagne rejointe, lit son brief (et les Google Docs publics
+   joints), et écrit sa fiche dans `media/fiches_auto/`. Liens, comptes et hashtags doivent
+   figurer mot pour mot dans le brief, sinon ils sont ignorés. Une campagne impossible
+   (voix off, public américain…) est mise de côté, et l'appli dit pourquoi.
+4. **Coller les règles**, une fois par campagne : l'accès officiel ne donne que le résumé
+   public. S'il ne contient aucune vidéo, la campagne reste « À compléter » dans l'appli
+   jusqu'à ce que ses règles et ses liens y soient collés (`media/fiches_auto/<id>.txt`).
+
+Chaînes, playlists et dossiers du brief sont dépliés (15 vidéos récentes). D'une vidéo de
+plus de 40 minutes, il ne prend que la demi-heure la plus revue.
+
+```bash
+python campagnes/decouverte.py            # les propositions du moment
+python campagnes/decouverte.py --fiches   # relit les briefs des campagnes rejointes
+```
+
 ## Les posts quotidiens
 
 `quotidien.py`, lancé par `youtube/soir.py` (mêmes horaires qu'avant) :
 
-- **le matin**, s'il reste moins de 4 clips, il relit le brief de la campagne, prend le
-  prochain match et fait créer deux clips. `videos` dans la fiche sert de réserve si le
+- **le matin**, s'il reste moins de 4 clips, il prend la prochaine vidéo de chaque campagne à
+  tour de rôle et fait créer deux clips. Pour une fiche faite à la main, `videos` dans la fiche sert de réserve si le
   brief n'est pas lisible, `videos_exclues` liste celles à ne jamais reprendre ;
 - **à 12 h et 19 h**, il publie le meilleur clip accepté sur les plateformes de la fiche
   (YouTube avec la case « promotion payée », Instagram), puis le soumet aussitôt.
@@ -50,7 +78,7 @@ Pour Instagram, le clip passe par une release GitHub publique, effacée juste ap
   public de GitHub. Marche de partout, sans compte ni code.
 - **Clips** : coller un lien, regarder les clips, répondre **OK** ou **Refuser**.
   Les clips acceptés partent tout seuls. Sur le Wi-Fi de la maison.
-- **Campagnes** : budget restant et état de chaque campagne.
+- **Campagnes** : budget et règles des campagnes rejointes, et celles à rejoindre.
 
 Installer : ouvrir `http://<adresse du Pi>:8770` sur le téléphone et toucher
 « Installer l'appli Android ». Ensuite l'appli trouve le Pi toute seule (« Chercher le Pi »).

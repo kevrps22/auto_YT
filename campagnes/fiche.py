@@ -1,7 +1,7 @@
 """La fiche d'une campagne : tout ce qui change d'une campagne a l'autre.
 
-Le code ne connait aucune campagne en particulier. Ajouter une campagne, c'est
-ajouter un fichier dans campagnes/fiches/, sans toucher au reste.
+Le code ne connait aucune campagne en particulier. Les fiches des campagnes rejointes
+s'ecrivent seules (decouverte.py) ; celles de campagnes/fiches/, faites a la main, priment.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 import requests
 
 FICHES = Path(__file__).resolve().parent / "fiches"
+AUTO = FICHES.parent.parent / "media" / "fiches_auto"
 OBLIGATOIRES = ("id", "nom", "url", "langue", "sources_autorisees", "consignes", "duree",
                 "divulgation", "plateformes", "budget_min_restant")
 PLATEFORMES = {"youtube", "instagram", "facebook", "tiktok", "x"}
@@ -42,10 +43,21 @@ def verifier(f: dict) -> dict:
     return f
 
 
+def regles(nom: str) -> str:
+    """Les regles copiees depuis la page de la campagne et collees dans l'appli : l'acces
+    officiel ne donne que le resume, ni les regles detaillees ni les liens des videos."""
+    p = AUTO / f"{nom}.txt"
+    return p.read_text(encoding="utf-8") if re.fullmatch(r"[a-z0-9-]+", nom) and p.exists() else ""
+
+
+def noms() -> list[str]:
+    return sorted({p.stem for d in (FICHES, AUTO) for p in d.glob("*.json")})
+
+
 def charger(nom: str) -> dict:
-    chemin = FICHES / f"{nom}.json"
-    if not re.fullmatch(r"[a-z0-9-]+", nom) or not chemin.exists():
-        dispo = ", ".join(sorted(p.stem for p in FICHES.glob("*.json")))
+    chemin = next((p for p in (FICHES / f"{nom}.json", AUTO / f"{nom}.json") if p.exists()), None)
+    if not re.fullmatch(r"[a-z0-9-]+", nom) or not chemin:
+        dispo = ", ".join(noms())
         raise FicheInvalide(f"campagne inconnue : {nom} (disponibles : {dispo})")
     return verifier(json.loads(chemin.read_text(encoding="utf-8")))
 
@@ -70,12 +82,14 @@ def legende(f: dict, plateforme: str, titre: str) -> str:
 
 
 def lire_etat(page: str) -> dict:
-    m = re.search(r"\$([\d,.]+) of \$([\d,.]+) budget left\. Status: ([A-Za-z ]+)", page)
+    m = re.search(r"(?:Platforms: ([\w, ]+)\. )?\$([\d,.]+) of \$([\d,.]+) budget left\. Status: ([A-Za-z ]+)", page)
     if not m:
         return {"connu": False}
     nombre = lambda t: float(t.strip(".").replace(",", ""))
-    return {"connu": True, "reste": nombre(m[1]), "total": nombre(m[2]),
-            "ouverte": m[3].strip().lower().startswith("accepting")}
+    # une plateforme dont la part de budget est vide disparait de leur liste
+    ouvertes = {"plateformes": [p.strip().lower() for p in m[1].split(",")]} if m[1] else {}
+    return {"connu": True, "reste": nombre(m[2]), "total": nombre(m[3]),
+            "ouverte": m[4].strip().lower().startswith("accepting"), **ouvertes}
 
 
 def raison_d_arret(f: dict, etat: dict) -> str | None:
@@ -84,12 +98,16 @@ def raison_d_arret(f: dict, etat: dict) -> str | None:
     acceptes risquent de ne jamais etre payees. Etat illisible = on s'arrete aussi."""
     if not f.get("active", True):
         return f.get("note") or "fiche desactivee"
+    if f.get("fermee"):
+        return "campagne terminee, en pause, ou quittee"
     if not etat.get("connu"):
         return "etat de la campagne illisible sur sa page"
     if not etat["ouverte"]:
         return "la campagne n'accepte plus de clips"
     if etat["reste"] < f["budget_min_restant"]:
         return f"budget presque epuise : {etat['reste']:.0f} $ restants, limite {f['budget_min_restant']} $"
+    if "plateformes" in etat and not set(etat["plateformes"]) & set(f["plateformes"]):
+        return "plus de budget pour tes plateformes"
     return None
 
 

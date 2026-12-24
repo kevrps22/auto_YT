@@ -22,10 +22,16 @@ import java.util.concurrent.Future;
 final class Recherche {
     private Recherche() {}
 
-    static boolean essayer(String adresse) {
+    /** Adresse donnee a la main : on insiste, le Wi-Fi du Pi met parfois 6 s a repondre. */
+    static boolean insister(String adresse) {
+        for (int i = 0; i < 3; i++) if (essayer(adresse, 8000)) return true;
+        return false;
+    }
+
+    static boolean essayer(String adresse, int delai) {
         if (adresse.isEmpty()) return false;
         try {
-            return lire(adresse + "/api/bonjour", 2500).contains("clipper-campagnes");
+            return lire(adresse + "/api/bonjour", delai).contains("clipper-campagnes");
         } catch (Exception e) {
             return false;
         }
@@ -53,12 +59,17 @@ final class Recherche {
     static String surLeWifi(Context c) {
         String base = reseau(c);
         if (base == null) return null;
+        String a = parcourir(base, 2500);
+        return a != null ? a : parcourir(base, 7000);       // second passage, plus patient
+    }
+
+    private static String parcourir(String base, int delai) {
         ExecutorService pool = Executors.newFixedThreadPool(48);
         try {
             List<Future<String>> essais = new ArrayList<>();
             for (int i = 1; i < 255; i++) {
                 String a = "http://" + base + i + ":8770";
-                essais.add(pool.submit(() -> essayer(a) ? a : null));
+                essais.add(pool.submit(() -> essayer(a, delai) ? a : null));
             }
             for (Future<String> f : essais) {
                 String a = f.get();

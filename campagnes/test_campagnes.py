@@ -164,7 +164,8 @@ class Coupures(unittest.TestCase):
 
         s = ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=s.serve_forever, daemon=True).start()
-        with tempfile.TemporaryDirectory() as t, mock.patch.object(source.time, "sleep", lambda _: None):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(source.time, "sleep", lambda _: None), \
+                mock.patch.object(source.shutil, "disk_usage", lambda _: mock.Mock(free=9e9)):   # /tmp est petit sur le Pi
             dst = Path(t) / "v.mp4"
             try:
                 source._direct(f"http://127.0.0.1:{s.server_port}/v.mp4", dst)

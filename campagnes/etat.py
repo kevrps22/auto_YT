@@ -89,7 +89,10 @@ def fiche(nom: str) -> dict | None:
         return None
 
 
+def toutes() -> list[dict]:
+    return [f for f in map(fiche, F.noms()) if f]
+
+
 def fiches() -> list[dict]:
     """Les campagnes actives."""
-    toutes = [fiche(p.stem) for p in sorted(F.FICHES.glob("*.json"))]
-    return [f for f in toutes if f and f.get("active", True)]
+    return [f for f in toutes() if f.get("active", True) and not f.get("fermee")]

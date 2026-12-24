@@ -111,5 +111,24 @@ class TestAppli(unittest.TestCase):
         self.assertEqual([(c["id"], c["arret"]) for c in self.c.get("/api/campagnes").json], [("nba-france", None)])
 
 
+    def test_coller_les_regles(self):
+        from unittest import mock
+        with mock.patch.object(A.F, "AUTO", Path(self.tmp.name) / "auto"), mock.patch.object(A.D, "actualiser") as lire:
+            envoi = lambda nom, t: self.c.post(f"/api/regles/{nom}", json={"texte": t})
+            self.assertEqual(envoi("inconnue", "x" * 50).status_code, 404)
+            self.assertEqual(envoi("..%2Fx", "x" * 50).status_code, 404)
+            self.assertEqual(envoi("nba-france", "court").status_code, 400)
+            self.assertEqual(envoi("nba-france", "Le match du jour : " + LIEN + " a decouper").get_json()["videos"], 1)
+            A.F.verifier(f := {**A.F.charger("nba-france"), "id": "jeu", "auto": True, "cmp": "c", "a_coller": True})
+            E.ecrire(A.F.AUTO / "jeu.json", f)
+            self.assertTrue(envoi("jeu", "Les regles : " + LIEN + " et la suite").get_json()["ok"])
+            for _ in range(100):
+                if not A._actif.is_set():
+                    break
+                A.time.sleep(.02)
+            self.assertTrue(lire.called)
+            c = {x["id"]: x for x in self.c.get("/api/campagnes").get_json()}
+            self.assertTrue(c["jeu"]["collees"] and c["jeu"]["a_coller"])
+
 if __name__ == "__main__":
     unittest.main()

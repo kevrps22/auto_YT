@@ -1,7 +1,7 @@
 """Les posts quotidiens, a 100 % pour les campagnes. Appele par youtube/soir.py.
 
-Le matin : si peu de clips attendent, prend la prochaine video du brief et fait
-creer des clips par l'appli. A 12 h et 19 h : publie le meilleur clip ACCEPTE dans
+Le matin : cherche des campagnes a proposer, lit le brief de celles qui ont ete
+rejointes, puis, si peu de clips attendent, fait creer des clips par l'appli. A 12 h et 19 h : publie le meilleur clip ACCEPTE dans
 l'appli, puis soumet chaque post aussitot (leur limite : 30 minutes).
 
 Rien ne part sans ton OK, ni si le post ne pourrait pas etre soumis ensuite :
@@ -24,6 +24,7 @@ for d in ("clipper", "youtube", "campagnes"):
     sys.path.insert(0, str(RACINE / d))
 
 import contentrewards as CR  # noqa: E402
+import decouverte as D       # noqa: E402
 import etat as E             # noqa: E402
 import fiche as F            # noqa: E402
 import github_io as G        # noqa: E402
@@ -84,12 +85,17 @@ def _info(m: dict, lien: str) -> dict | None:
     return m["infos"][c]
 
 
+def _liens(f: dict, m: dict) -> list[str]:
+    """Fiche automatique : ses « videos » peuvent etre des chaines, seules les videos depliees comptent."""
+    return list(dict.fromkeys(m["liens"] + ([] if f.get("auto") else f.get("videos", []) + f.get("videos_exclues", []))))
+
+
 def restantes(f: dict) -> list[str]:
     """Une video par match. Les campagnes donnent souvent le meme montage en vertical
     ET en horizontal : meme titre, meme duree. On garde le vertical, et un match deja
     traite dans un format ne revient pas dans l'autre (ce serait un doublon)."""
     m = _videos(f)
-    liens = list(dict.fromkeys(m["liens"] + f.get("videos", []) + f.get("videos_exclues", [])))
+    liens = _liens(f, m)
     groupes: dict[tuple, list] = {}
     for l in liens:
         i = _info(m, l)
@@ -114,6 +120,22 @@ def _relire_brief(f: dict, session: CR.Session) -> None:
     trace(f"{f['nom']} : {len(liens)} video(s) dans le brief")
     if liens:
         _garder(f, {**_videos(f), "liens": liens})
+
+
+def _deplier(f: dict) -> None:
+    """Fiche automatique : les chaines, playlists et dossiers du brief donnent leurs videos."""
+    m, liens = _videos(f), []
+    for l in f["videos"]:
+        try:
+            for v in SRC.deplier(l):
+                liens.append(v["lien"])
+                if "titre" in v:
+                    m["infos"][SRC.cle(v["lien"])] = {"titre": v["titre"], "duree": v["duree"], "l": 9, "h": 16}
+        except Exception as e:                      # noqa: BLE001 (yt-dlp leve large)
+            trace(f"{f['nom']} : lien illisible, on passe ({type(e).__name__}: {str(e)[:100]})")
+    trace(f"{f['nom']} : {len(liens)} video(s) dans le brief")
+    if liens or not f["videos"]:
+        _garder(f, {**m, "liens": list(dict.fromkeys(liens))})
 
 
 # ------------------------------------------------------------------ matin
@@ -143,12 +165,20 @@ def _creer(f: dict, lien: str) -> bool:
     return False
 
 
+def _appli_repond() -> bool:
+    try:
+        return not requests.get(f"{APPLI}/api/etat", timeout=30).json()["travail"].get("etape")
+    except (requests.RequestException, ValueError, KeyError):
+        return False
+
+
 def approvisionner(simuler: bool = False) -> None:
     reste, cible = len(clips("a_valider", "accepte")), 2 * P.par_jour()
     trace(f"campagnes : {reste} clip(s) en reserve, dont {len(clips('a_valider'))} a valider dans l'appli")
     session = CR.Session() if CR.connecte() else None
     if not session:
         trace("Content Rewards n'est pas connecte : python campagnes/contentrewards.py --connexion")
+    D.actualiser(trace, vieux=6 * 3600)
     ouvertes = []
     for f in E.fiches():
         raison = F.raison_d_arret(f, F.etat_en_ligne(f))
@@ -156,22 +186,32 @@ def approvisionner(simuler: bool = False) -> None:
             trace(f"{f['nom']} : rien a creer, {raison}")
             continue
         ouvertes.append(f)
-        if session:
+        if f.get("auto"):
+            _deplier(f)
+        elif session:
             try:
                 _relire_brief(f, session)
             except (CR.Deconnecte, CR.Refus, requests.RequestException) as e:
                 trace(f"brief illisible ({str(e)[:120]})")
-    for f in ouvertes:
-        videos = restantes(f)
+    # les campagnes a tour de role, celle qui a le moins de clips en reserve d'abord
+    en_reserve = [f["id"] for f, _ in clips("a_valider", "accepte")]
+    ouvertes.sort(key=lambda f: en_reserve.count(f["id"]))
+    a_faire = [(f, restantes(f)) for f in ouvertes]
+    for f, videos in a_faire:
         trace(f"{f['nom']} : {len(videos)} video(s) encore a utiliser")
-        for lien in videos[:2]:                 # deux par matin suffisent largement
+    for tour in range(2):                       # deux videos par campagne et par matin suffisent largement
+        for f, videos in a_faire:
+            if tour >= len(videos):
+                continue
             if reste >= cible:
                 return
             if simuler:
                 trace("--simuler : aucun clip cree")
                 return
-            if not _creer(f, lien):
-                return
+            if not _creer(f, videos[tour]):
+                if not _appli_repond():
+                    return
+                continue                        # une video illisible ne prive pas les autres campagnes
             reste = len(clips("a_valider", "accepte"))
 
 
@@ -306,7 +346,9 @@ POSTEURS = {"youtube": poster_youtube, "instagram": poster_instagram}
 
 
 def plateformes(f: dict) -> list[str]:
-    return [p for p in POSTEURS if p in f["plateformes"] and (p != "instagram" or I.actif())]
+    """`ouvertes` : posee par _pret, les plateformes qui ont encore du budget."""
+    return [p for p in POSTEURS if p in f["plateformes"] and p in f.get("ouvertes", POSTEURS)
+            and (p != "instagram" or I.actif())]
 
 
 def _noter_journal(clip: dict, url: str) -> None:
@@ -375,9 +417,13 @@ def reprendre() -> None:
 
 def _pret(f: dict, session: CR.Session) -> tuple[str | None, str | None]:
     """(campagne, None) si un post fait maintenant pourra etre soumis, sinon (None, raison)."""
-    raison = F.raison_d_arret(f, F.etat_en_ligne(f))
+    en_ligne = F.etat_en_ligne(f)
+    raison = F.raison_d_arret(f, en_ligne)
     if raison:
         return None, raison
+    f["ouvertes"] = en_ligne.get("plateformes", list(POSTEURS))
+    if not plateformes(f):
+        return None, "aucune plateforme connectee n'a encore de budget"
     c = CR.trouver(f, session.campagnes())
     if not c or c["status"] != "active":
         return None, "campagne introuvable ou en pause sur ton compte"
@@ -435,7 +481,7 @@ def sources_restantes() -> int:
     n = 0
     for f in E.fiches():
         m, matchs = _videos(f), {}
-        for l in dict.fromkeys(m["liens"] + f.get("videos", []) + f.get("videos_exclues", [])):
+        for l in _liens(f, m):
             i = m["infos"].get(SRC.cle(l))
             cle = (i["titre"], round(i["duree"])) if i else l
             matchs[cle] = matchs.get(cle, True) and not _faite(f, l) and m["echecs"].get(SRC.cle(l), 0) < ECHECS_MAX

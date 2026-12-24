@@ -29,11 +29,11 @@ MEDIA = E.DOSSIER
 
 
 def lister() -> None:
-    for p in sorted(F.FICHES.glob("*.json")):
+    for nom in F.noms():
         try:
-            f = F.charger(p.stem)
+            f = F.charger(nom)
         except (F.FicheInvalide, json.JSONDecodeError) as e:
-            print(f"{p.stem:<20} FICHE INVALIDE : {e}")
+            print(f"{nom:<20} FICHE INVALIDE : {e}")
             continue
         etat = F.etat_en_ligne(f)
         reste = f"{etat['reste']:.0f} $ sur {etat['total']:.0f} $" if etat["connu"] else "budget inconnu"
