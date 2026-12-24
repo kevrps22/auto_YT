@@ -1,0 +1,31 @@
+{
+ "id": "nba-france",
+ "nom": "NBA FRANCE",
+ "url": "https://contentrewards.com/c/campaigns/214bf1e1-be34-4cb0-be20-2fff2e2c9c35",
+ "langue": "français",
+ "sources_autorisees": ["clipro.tv"],
+ "consignes": [
+  "Clips de basket courts et rythmés pour des fans de NBA en France.",
+  "Commencer par l'action la plus forte dans les 3 premières secondes : dunk, tir décisif, contre, passe.",
+  "Noms de joueurs, scores et contexte du match exacts.",
+  "Textes à l'écran en français, courts et faciles à comprendre."
+ ],
+ "interdits": [
+  "Changer un score, un résultat ou l'ordre des actions.",
+  "Paris sportifs, cotes, sites de paris, codes promo.",
+  "Insultes ou moqueries envers joueurs, arbitres, équipes ou supporters.",
+  "Faire d'une bagarre ou d'une blessure le sujet du clip."
+ ],
+ "ordre_chronologique": true,
+ "duree": [12, 40],
+ "divulgation": {"ecran": "Publicité", "legende": "#ad"},
+ "appel": "Retrouvez la NBA sur Prime Video.",
+ "hashtags": ["#NBA", "#PrimeVideo", "#PrimeVideoSport"],
+ "plateformes": {
+  "youtube": {"mentions": ["@PrimeVideoSportFR"]},
+  "instagram": {"mentions": ["@primevideosportfr"]}
+ },
+ "audience": "au moins 50 % de vues en France par post",
+ "vues_min": 2000,
+ "budget_min_restant": 500
+}

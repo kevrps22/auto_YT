@@ -1,0 +1,113 @@
+"""python campagnes/test_appli.py   (serveur en memoire, rien ne sort)"""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import appli as A
+import etat as E
+
+LIEN = "https://clipro.tv/player?publishJobID=abc"
+MODELE = Path(tempfile.mkdtemp()) / "m.mp4"
+
+
+class TestAppli(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=2",
+                        "-c:v", "libx264", "-preset", "ultrafast", str(MODELE)], check=True)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        E.DOSSIER = A.CR.MEDIA = Path(self.tmp.name)
+        self.vrais = A.CR.creer, A.F.etat_en_ligne
+        A.CR.creer, A.F.etat_en_ligne = self.creer, lambda f, p=0: {"connu": True, "ouverte": True, "reste": 900.0, "total": 1000.0}
+        A._travail.clear(), A._budgets.clear()
+        while not A.travaux.empty():
+            A.travaux.get_nowait()
+        self.c = A.app.test_client()
+
+    def tearDown(self):
+        A.CR.creer, A.F.etat_en_ligne = self.vrais
+        self.tmp.cleanup()
+
+    def creer(self, campagne, lien, suivi=print):
+        suivi("Montage")
+        d = E.DOSSIER / campagne
+        d.mkdir(exist_ok=True)
+        (d / "x_1.mp4").write_bytes(MODELE.read_bytes())
+        i = {"campagne": campagne, "source": LIEN, "titre_source": "Match", "genere": "2026-12-24 12:00", "clips": [
+            {"fichier": "x_1.mp4", "titre": "Tir", "duree": 2.0, "jeton": "abcdef", "etat": "a_valider",
+             "a_verifier": ["62-45"], "textes": [], "legendes": {"youtube": "#ad Tir"}}]}
+        E.ecrire(d / "x.json", i)
+        return i
+
+    def etat(self):
+        return E.trouver("abcdef")[2]["etat"]
+
+    def test_seulement_depuis_la_maison(self):
+        self.creer("nba-france", LIEN)
+        for ip, ok in (("192.168.0.12", 200), ("100.101.2.3", 200), ("8.8.8.8", 403), ("2a01::1", 403)):
+            r = self.c.get("/api/etat", environ_base={"REMOTE_ADDR": ip})
+            self.assertEqual(r.status_code, ok, ip)
+        for hote, ok in (("192.168.0.20:8770", 200), ("orangepizero3.local:8770", 200), ("pirate.com:8770", 403)):
+            self.assertEqual(self.c.get("/api/etat", headers={"Host": hote}).status_code, ok, hote)
+
+    def test_autre_site_refuse(self):
+        self.creer("nba-france", LIEN)
+        for origine in ("https://pirate.com", "null"):
+            for r in (self.c.get("/api/etat", headers={"Origin": origine}),
+                      self.c.post("/api/clip/abcdef", json={"etat": "accepte"}, headers={"Origin": origine})):
+                self.assertEqual(r.status_code, 403)
+        self.assertEqual(self.c.post("/api/clip/abcdef", data="etat=accepte").status_code, 403)
+        self.assertEqual(self.etat(), "a_valider")
+
+    def test_du_lien_a_la_soumission(self):
+        self.assertEqual(self.c.post("/api/lien", json={"lien": LIEN}).json, {"ok": True})
+        A.un_travail(*A.travaux.get_nowait())
+        d = self.c.get("/api/etat").json
+        self.assertEqual(d["travail"]["resultat"], "1 clip à valider")
+        self.assertEqual(d["clips"][0]["campagne"], "NBA FRANCE")
+        self.assertEqual(self.c.get("/api/attente").json, ["abcdef"])
+        r = self.c.get("/video/abcdef/apercu", headers={"Range": "bytes=0-99"})
+        self.assertEqual((r.status_code, len(r.data)), (206, 100))
+        r.close()
+        for quoi in ("image", "original"):
+            r = self.c.get(f"/video/abcdef/{quoi}")
+            self.assertEqual(r.status_code, 200)
+            r.close()
+        self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "soumis"}).status_code, 409)
+        self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "accepte"}).status_code, 200)
+        self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "refuse"}).status_code, 409)
+        self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "soumis"}).status_code, 200)
+        self.assertEqual((self.etat(), self.c.get("/api/attente").json), ("soumis", []))
+
+    def test_lien_etranger(self):
+        self.assertEqual(self.c.post("/api/lien", json={"lien": "https://youtube.com/watch?v=x"}).status_code, 400)
+
+    def test_deux_campagnes_possibles(self):
+        vrai, une = A.E.fiches, A.E.fiches()[0]
+        A.E.fiches = lambda: [une, {**une, "id": "autre", "nom": "Autre"}]
+        try:
+            self.assertEqual(len(self.c.post("/api/lien", json={"lien": LIEN}).json["choix"]), 2)
+            self.c.post("/api/lien", json={"lien": LIEN, "campagne": "autre"})
+        finally:
+            A.E.fiches = vrai
+        self.assertEqual(A.travaux.get_nowait(), ("autre", LIEN))
+
+    def test_echec_affiche(self):
+        def rate(*a, **k):
+            raise RuntimeError("budget presque epuise")
+        A.CR.creer = rate
+        A.un_travail("nba-france", LIEN)
+        self.assertEqual(self.c.get("/api/etat").json["travail"]["erreur"], "budget presque epuise")
+
+    def test_campagnes(self):
+        self.assertEqual([(c["id"], c["arret"]) for c in self.c.get("/api/campagnes").json], [("nba-france", None)])
+
+
+if __name__ == "__main__":
+    unittest.main()

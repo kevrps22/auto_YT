@@ -1,0 +1,243 @@
+"""Le serveur de l'appli « Campagnes » : il tourne sur le Pi, le telephone s'y connecte.
+
+    python campagnes/appli.py            tourne en continu (service sur le Pi)
+
+Ne repond qu'au reseau de la maison. Les chiffres de la chaine, eux, viennent de
+GitHub et s'affichent de partout. Rien n'est publie : l'appli sert a envoyer un lien, regarder les clips et dire oui ou non.
+"""
+from __future__ import annotations
+
+import ipaddress
+import queue
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from flask import Flask, abort, jsonify, request, send_file
+
+ICI = Path(__file__).resolve().parent
+sys.path.insert(0, str(ICI))
+import creer as CR      # noqa: E402  (charge aussi le .env)
+import etat as E        # noqa: E402
+import fiche as F       # noqa: E402
+
+PORT = 8770
+GARDE_JOURS = 7                 # un clip refuse ou soumis libere ensuite la carte du Pi
+app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 20_000
+travaux: queue.Queue = queue.Queue()
+_verrou, _rendu = threading.Lock(), threading.Lock()
+_travail: dict = {}             # ce que l'appli montre pendant une creation
+_budgets: dict = {}             # campagne -> (quand, etat) : leur site n'est pas relu a chaque fois
+
+
+# ------------------------------------------------------------------ acces
+def _de_la_maison(ip: str) -> bool:
+    """Reseau local, ou VPN personnel (100.64.0.0/10, la plage de Tailscale)."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return a.is_private or a.is_loopback or (a.version == 4 and a in ipaddress.ip_network("100.64.0.0/10"))
+
+
+@app.before_request
+def _garde():
+    """Pas de mot de passe, mais : seulement depuis la maison, et seulement notre page.
+    Un site ouvert sur le meme Wi-Fi ne peut ni lire les clips, ni repondre a ta place."""
+    hote = request.host.rsplit(":", 1)[0]
+    if not _de_la_maison(request.remote_addr or ""):
+        abort(403)
+    if not (_de_la_maison(hote) or hote == "localhost" or hote.endswith(".local")):
+        abort(403)
+    origine = request.headers.get("Origin")
+    if origine and origine != request.host_url.rstrip("/"):
+        abort(403)
+    if request.method == "POST" and not request.is_json:
+        abort(403)
+
+
+@app.get("/api/bonjour")
+def bonjour():
+    """Ce que l'appli cherche sur le Wi-Fi pour trouver le Pi."""
+    return jsonify(service="clipper-campagnes")
+
+
+# ------------------------------------------------------------------ pages
+@app.get("/")
+def accueil():
+    return send_file(ICI / "web" / "index.html", max_age=0)
+
+
+@app.get("/appli.apk")
+def apk():
+    f = ICI / "android" / "Campagnes.apk"
+    if not f.exists():
+        abort(404)
+    return send_file(f, mimetype="application/vnd.android.package-archive",
+                     as_attachment=True, download_name="Campagnes.apk")
+
+
+def _budget(f: dict) -> dict:
+    quand, etat = _budgets.get(f["id"], (0, None))
+    if etat is None or time.time() - quand > (900 if etat["connu"] else 60):
+        etat = F.etat_en_ligne(f, 1)
+        _budgets[f["id"]] = (time.time(), etat)
+    return etat
+
+
+@app.get("/api/campagnes")
+def campagnes():
+    return jsonify([{"id": f["id"], "nom": f["nom"], "url": f["url"], "sources": f["sources_autorisees"],
+                     "reste": e.get("reste"), "total": e.get("total"), "arret": F.raison_d_arret(f, e)}
+                    for f in E.fiches() for e in [_budget(f)]])
+
+
+@app.get("/api/etat")
+def etat():
+    clips = []
+    for _, d in E.index():
+        f = E.fiche(d["campagne"])
+        for c in d["clips"]:
+            clips.append({**{k: c.get(k) for k in ("jeton", "titre", "etat", "duree", "a_verifier",
+                                                   "textes", "legendes", "maj")},
+                          "campagne": f["nom"] if f else d["campagne"], "url": f["url"] if f else None,
+                          "source": d.get("titre_source"), "genere": d["genere"]})
+    with _verrou:
+        t = {**_travail, "attente": travaux.qsize()}
+    return jsonify(clips=clips, travail=t)
+
+
+@app.get("/api/attente")
+def attente():
+    """Lu en arriere-plan par l'appli, pour la notification."""
+    return jsonify([c["jeton"] for _, d in E.index() for c in d["clips"] if c["etat"] == "a_valider"])
+
+
+# ------------------------------------------------------------------ actions
+@app.post("/api/lien")
+def lien():
+    d = request.get_json(silent=True) or {}
+    url = str(d.get("lien", "")).strip()
+    possibles = [f for f in E.fiches() if F.source_autorisee(f, url)]
+    if d.get("campagne"):
+        possibles = [f for f in possibles if f["id"] == d["campagne"]]
+    if not possibles:
+        return jsonify(erreur="Ce lien ne vient d'aucune de tes campagnes actives."), 400
+    if len(possibles) > 1:
+        return jsonify(choix=[{"id": f["id"], "nom": f["nom"]} for f in possibles])
+    travaux.put((possibles[0]["id"], url))
+    return jsonify(ok=True)
+
+
+@app.post("/api/clip/<jeton>")
+def decider(jeton: str):
+    if not E.changer(jeton, str((request.get_json(silent=True) or {}).get("etat"))):
+        return jsonify(erreur="Déjà traité, ou remplacé par un nouveau clip."), 409
+    return jsonify(ok=True)
+
+
+@app.get("/video/<jeton>/<quoi>")
+def video(jeton: str, quoi: str):
+    t = E.trouver(jeton)
+    if not t or quoi not in ("apercu", "image", "original"):
+        abort(404)
+    source = t[0].parent / t[2]["fichier"]
+    if not source.exists():
+        abort(404)
+    if quoi == "original":
+        return send_file(source, conditional=True, as_attachment=True,
+                         download_name=f"{t[1]['campagne']}_{jeton}.mp4")
+    return send_file(leger(source, quoi), conditional=True, max_age=0)
+
+
+def leger(source: Path, quoi: str) -> Path:
+    """Apercu de quelques Mo et image d'attente, faits une fois."""
+    dst = source.with_name(source.stem + (".apercu.mp4" if quoi == "apercu" else ".jpg"))
+    with _rendu:
+        if not dst.exists() or dst.stat().st_mtime < source.stat().st_mtime:
+            tmp = dst.with_name("tmp_" + dst.name)
+            opts = (["-vf", "scale=-2:960", "-c:v", "libx264", "-preset", "veryfast", "-b:v", "1500k",
+                     "-maxrate", "1800k", "-bufsize", "3000k", "-pix_fmt", "yuv420p", "-c:a", "aac",
+                     "-b:a", "128k", "-movflags", "+faststart"] if quoi == "apercu"
+                    else ["-frames:v", "1", "-vf", "scale=-2:960", "-q:v", "4"])
+            avant = ["-ss", "1"] if quoi == "image" else []
+            subprocess.run(["ffmpeg", "-y", "-v", "error", *avant, "-i", str(source), *opts, str(tmp)], check=True)
+            tmp.replace(dst)
+    return dst
+
+
+# ------------------------------------------------------------------ travail de fond
+def _dire(**k) -> None:
+    with _verrou:
+        _travail.update(k)
+
+
+def menage() -> None:
+    limite = time.time() - GARDE_JOURS * 86400
+    for p, d in E.index():
+        for c in d["clips"]:
+            if c["etat"] in ("refuse", "soumis"):
+                for f in p.parent.glob(f"{Path(c['fichier']).stem}.*"):
+                    if f.stat().st_mtime < limite:
+                        f.unlink()
+
+
+def un_travail(campagne: str, url: str) -> None:
+    with _verrou:
+        _travail.clear()
+    _dire(etape="Démarrage", debut=time.time())
+    try:
+        d = CR.creer(campagne, url, suivi=lambda etape: _dire(etape=etape))
+        dossier = CR.MEDIA / campagne
+        CR.S.oublier(url, dossier / "src")      # 700 Mo par match : la carte du Pi est petite
+        _dire(etape="Préparation de l'aperçu")
+        for c in d["clips"]:
+            for quoi in ("apercu", "image"):
+                leger(dossier / c["fichier"], quoi)
+        n = len(d["clips"])
+        fin = {"resultat": f"{n} clip{'s' if n > 1 else ''} à valider" if n else
+               "Aucun moment ne respecte les règles de la campagne. Essaie une autre vidéo."}
+        menage()
+    except Exception as e:                      # noqa: BLE001 (le serveur doit survivre)
+        print(f"{type(e).__name__} : {e}", flush=True)
+        fin = {"erreur": str(e)[:300]}
+    with _verrou:
+        _travail.clear()
+        _travail.update(fin)
+
+
+def travailler() -> None:
+    while True:
+        t = travaux.get()
+        try:
+            un_travail(*t)
+        finally:
+            travaux.task_done()
+
+
+def _ip() -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 80))        # rien n'est envoye : sert a lire l'adresse locale
+            return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+def main() -> int:
+    if not shutil.which("ffmpeg"):
+        print("ffmpeg est absent")
+        return 1
+    threading.Thread(target=travailler, daemon=True).start()
+    print(f"Appli prete sur http://{_ip()}:{PORT}", flush=True)
+    app.run(host="0.0.0.0", port=PORT, threaded=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

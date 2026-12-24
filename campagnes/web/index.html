@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#09090b">
+<title>Campagnes</title>
+<style>
+:root {
+  --fond: #09090b; --carte: #141418; --bord: #26262c; --texte: #f4f4f5; --doux: #a1a1aa;
+  --rouge: #ff3d57; --ambre: #f59e0b; --vert: #22c55e; --bleu: #7aa7ff;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.45 system-ui, Roboto, sans-serif; }
+main { max-width: 560px; margin: 0 auto; padding: 20px 16px 110px; }
+h1 { font-size: 26px; font-weight: 800; letter-spacing: -.02em; margin: 4px 0 18px; }
+h2 { font-size: 18px; font-weight: 750; margin: 30px 0 12px; }
+#liste h2:first-child { margin-top: 6px; }
+p { margin: 0; }
+button, input, a.bouton { font: inherit; border-radius: 14px; min-height: 50px; }
+button, a.bouton {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 0 16px;
+  border: 1px solid var(--bord); background: #1e1e24; color: var(--texte); font-weight: 650;
+  text-decoration: none; cursor: pointer;
+}
+button:active, a.bouton:active { opacity: .7; }
+button:disabled { opacity: .45; }
+button.fort { background: var(--rouge); border-color: var(--rouge); color: #1a0006; }
+button.oui { background: var(--vert); border-color: var(--vert); color: #04210e; }
+:focus-visible { outline: 3px solid var(--bleu); outline-offset: 2px; }
+input { width: 100%; padding: 0 14px; background: var(--fond); border: 1px solid #3a3a43; color: var(--texte); }
+input::placeholder { color: #8b8b95; }
+.carte { background: var(--carte); border: 1px solid var(--bord); border-radius: 20px; padding: 16px; margin-bottom: 14px; }
+.geant { font-size: 44px; font-weight: 850; letter-spacing: -.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.chiffre { font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tab { width: 100%; border-collapse: collapse; }
+.tab td, .tab th { padding: 9px 0; border-top: 1px solid var(--bord); text-align: right; font-variant-numeric: tabular-nums; }
+.tab th { font-weight: 600; color: var(--doux); font-size: 13px; border: 0; padding-top: 0; }
+.tab td:first-child, .tab th:first-child { text-align: left; }
+.jours { display: flex; align-items: flex-end; gap: 4px; height: 130px; }
+.jours i { flex: 1; min-height: 2px; background: #5b5b68; border-radius: 4px 4px 0 0; }
+.jours i:last-child { background: var(--rouge); }
+.short { display: flex; gap: 12px; align-items: center; color: inherit; text-decoration: none; padding: 10px 0; border-top: 1px solid var(--bord); }
+.short:first-child { border: 0; padding-top: 0; } .short:last-child { padding-bottom: 0; }
+.short img { width: 64px; height: 48px; object-fit: cover; border-radius: 9px; background: var(--bord); flex: none; }
+.short p:first-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 15px; }
+.short div { flex: 1; min-width: 0; }
+#clips { display: flex; flex-direction: column; }
+.doux { color: var(--doux); font-size: 14px; }
+.pile { display: grid; gap: 10px; }
+.deux { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.titre { font-weight: 750; font-size: 17px; overflow-wrap: anywhere; }
+video { display: block; width: 100%; max-height: 62vh; aspect-ratio: 9/16; background: #000; border-radius: 14px; object-fit: contain; }
+ul { margin: 6px 0 0; padding-left: 20px; }
+li { margin: 3px 0; overflow-wrap: anywhere; }
+.note { border-radius: 14px; padding: 12px 14px; margin-top: 12px; font-size: 15px; background: #1d1a12; color: #fcd58a; }
+.note.mal { background: #2a1217; color: #ffb3be; }
+.note.bien { background: #0f2317; color: #9ae6b4; }
+.barre { height: 10px; border-radius: 6px; background: var(--bord); overflow: hidden; margin: 12px 0 6px; }
+.barre i { display: block; height: 100%; background: var(--vert); }
+.ligne { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.badge { flex: none; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 9px; background: #26262c; color: var(--doux); }
+.badge.vert { background: #11301d; color: #86efac; } .badge.ambre { background: #35260a; color: #fcd58a; }
+.legende { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; background: var(--fond); border-radius: 12px; padding: 12px; margin: 0; font-family: inherit; }
+nav { position: fixed; inset: auto 0 0; background: #0f0f12; border-top: 1px solid var(--bord); padding-bottom: env(safe-area-inset-bottom); }
+nav div { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); }
+nav button { padding: 0 6px; font-size: 15px; background: none; border: 0; border-radius: 0; min-height: 62px; color: var(--doux); }
+nav button[aria-current=page] { color: var(--texte); box-shadow: inset 0 3px var(--rouge); }
+.pastille { background: var(--ambre); color: #211500; border-radius: 10px; font-size: 13px; padding: 1px 8px; }
+#toast { position: fixed; left: 16px; right: 16px; bottom: 84px; max-width: 528px; margin: 0 auto; background: #f4f4f5; color: #111; border-radius: 14px; padding: 13px 16px; font-weight: 600; }
+.point { width: 12px; height: 12px; border-radius: 50%; background: var(--rouge); flex: none; animation: bat 1.2s ease-in-out infinite alternate; }
+@keyframes bat { to { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .point { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <section id="chaine" hidden>
+    <h1 id="nom">Chaîne</h1>
+    <div id="l-chaine"><p class="doux">Chargement…</p></div>
+    <a class="bouton" id="apk" href="/appli.apk" hidden>Installer l'appli Android</a>
+  </section>
+
+  <section id="clips" hidden>
+    <h1>Clips</h1>
+    <div class="carte pile" id="relier" hidden>
+      <p class="titre" id="r-titre">Trouver le Pi</p>
+      <p class="doux">Les clips sont gardés chez toi. Connecte ton téléphone au Wi-Fi de la maison.</p>
+      <button class="fort" id="chercher">Chercher le Pi</button>
+      <p class="note mal" id="e-pi" role="alert" hidden></p>
+      <form class="pile" id="f-pi" hidden>
+        <label for="adresse">Ou recopie son adresse</label>
+        <input id="adresse" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="192.168.0.20">
+        <button>Utiliser cette adresse</button>
+      </form>
+    </div>
+    <form class="carte pile" id="f-lien" hidden>
+      <label for="lien">Lien d'une vidéo fournie par une campagne</label>
+      <input id="lien" type="url" inputmode="url" placeholder="https://…" autocomplete="off" required>
+      <button class="fort">Créer les clips</button>
+      <div class="pile" id="choix" hidden></div>
+      <p class="note mal" id="e-lien" role="alert" hidden></p>
+    </form>
+    <div id="travail" role="status"></div>
+    <div id="liste"></div>
+  </section>
+
+  <section id="campagnes" hidden>
+    <h1>Campagnes</h1>
+    <div id="l-campagnes"><p class="doux">Chargement…</p></div>
+  </section>
+</main>
+<nav><div>
+  <button data-page="chaine">Chaîne</button>
+  <button data-page="clips">Clips <span class="pastille" id="n" hidden></span></button>
+  <button data-page="campagnes">Campagnes</button>
+</div></nav>
+<div id="toast" role="status" hidden></div>
+
+<script>
+const $ = i => document.getElementById(i);
+const nombre = n => Math.round(n).toLocaleString('fr-FR');
+// Tout texte passe par textContent : un titre ne peut pas injecter de code.
+function el(nom, attrs = {}, ...enfants) {
+  const e = document.createElement(nom);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith('on')) e[k] = v; else if (v === true) e.setAttribute(k, ''); else if (v != null && v !== false) e.setAttribute(k, v);
+  }
+  e.append(...enfants.filter(x => x != null));
+  return e;
+}
+function toast(t) {
+  $('toast').textContent = t; $('toast').hidden = false;
+  clearTimeout(toast.m); toast.m = setTimeout(() => $('toast').hidden = true, 3500);
+}
+function erreur(id, t) { $(id).textContent = t || ''; $(id).hidden = !t; }
+
+const dansAppli = navigator.userAgent.includes('AppliCampagnes');
+class PiAbsent extends Error {}
+
+async function api(chemin, corps) {
+  let r;
+  try {
+    r = await fetch(chemin, { signal: AbortSignal.timeout(20000), ...(corps && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corps) }) });
+  } catch { throw new PiAbsent('Le Pi ne répond pas.'); }
+  const d = await r.json().catch(() => null);
+  if (!d) throw new PiAbsent('Le Pi ne répond pas.');
+  if (!r.ok) throw new Error(d.erreur || 'Erreur ' + r.status);
+  return d;
+}
+
+let page = '';
+function montrer(p) {
+  page = p;
+  for (const s of ['chaine', 'clips', 'campagnes']) $(s).hidden = s !== p;
+  document.querySelectorAll('nav button').forEach(b => b.dataset.page === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  if (p === 'chaine') chaine(); else if (p === 'clips') charger(); else campagnes();
+  scrollTo(0, 0);
+}
+
+// ------------------------------------------------------------ la chaîne, lue sur GitHub
+const DEPOT = 'kevrps22/auto_YT', PLATEFORMES = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook', dailymotion: 'Dailymotion' };
+let stats = null, statsLe = 0;
+
+async function lireStats() {
+  const essais = [[`https://api.github.com/repos/${DEPOT}/contents/stats.json?ref=stats`, { headers: { Accept: 'application/vnd.github.raw' } }],
+    [`https://raw.githubusercontent.com/${DEPOT}/stats/stats.json`, {}]];    // secours : l'API est limitée à 60 lectures par heure
+  for (const [u, o] of essais) {
+    try { const r = await fetch(u, { ...o, signal: AbortSignal.timeout(20000) }); if (r.ok) return await r.json(); } catch {}
+  }
+  return null;
+}
+
+// Un total ne baisse jamais : 0 ou un recul, c'est un relevé raté, on garde le dernier bon.
+function parJour(h, p) {
+  let haut = 0; const out = [];
+  for (const j of h) {
+    const v = j[p] || 0, rate = v < haut;
+    out.push(haut && !rate ? v - haut : 0);
+    haut = Math.max(haut, v);
+  }
+  return { jours: out, total: haut };
+}
+
+function ilYa(s) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(s)) / 60000));
+  return m < 60 ? `il y a ${m} min` : m < 2880 ? `il y a ${Math.round(m / 60)} h` : `il y a ${Math.round(m / 1440)} jours`;
+}
+
+async function chaine() {
+  if (stats && Date.now() - statsLe < 300000) return;
+  const d = await lireStats();
+  if (d) { stats = d; statsLe = Date.now(); try { localStorage.setItem('stats', JSON.stringify(d)); } catch {} }
+  else if (!stats) { try { stats = JSON.parse(localStorage.getItem('stats')); } catch {} }
+  if (!stats) { $('l-chaine').replaceChildren(el('p', { class: 'note mal' }, 'Chiffres injoignables. Vérifie ta connexion.')); return; }
+  dessiner(stats, !d);
+}
+
+function dessiner(s, vieux) {
+  const h = s.historique || [], pf = Object.fromEntries(Object.keys(PLATEFORMES).map(p => [p, parJour(h, p)]));
+  const jours = h.map((_, i) => Object.values(pf).reduce((a, p) => a + p.jours[i], 0)).slice(-30);
+  const rate = Object.keys(pf).filter(p => (s.totaux[p] || 0) < pf[p].total);
+  const abo = p => s.chaine[p]?.abonnes, pi = s.pi || {};
+  const retard = (Date.now() - new Date(s.maj)) / 60000, max = Math.max(1, ...jours);
+  $('nom').textContent = s.chaine.nom;
+  $('l-chaine').replaceChildren(...[
+    vieux && el('p', { class: 'note mal', style: 'margin:0 0 14px' }, 'Pas de connexion : derniers chiffres connus.'),
+    el('div', { class: 'carte' }, el('p', { class: 'doux' }, "Vues aujourd'hui"), el('p', { class: 'geant' }, nombre(jours.at(-1) || 0)),
+      el('p', { class: 'doux', style: 'margin-top:4px' }, `${nombre(Object.values(pf).reduce((a, p) => a + p.total, 0))} vues au total · relevé ${ilYa(s.maj)}`)),
+    el('div', { class: 'carte' }, el('table', { class: 'tab' },
+      el('tr', {}, ...['Plateforme', 'Jour', 'Total', 'Abonnés'].map(x => el('th', { scope: 'col' }, x))),
+      ...Object.entries(PLATEFORMES).map(([p, n]) => el('tr', {}, el('td', {}, n), el('td', {}, rate.includes(p) ? '?' : nombre(pf[p].jours.at(-1) || 0)),
+        el('td', {}, nombre(pf[p].total)), el('td', {}, abo(p) == null ? '–' : nombre(abo(p)))))),
+      rate.length ? el('p', { class: 'note' }, `Relevé raté pour ${rate.map(p => PLATEFORMES[p]).join(' et ')} : le dernier bon chiffre est affiché.`) : null),
+    el('h2', {}, `${jours.length} derniers jours`),
+    el('div', { class: 'carte' }, el('div', { class: 'jours', role: 'img', 'aria-label': `Vues par jour, maximum ${nombre(max)}` }, ...jours.map(v => el('i', { style: `height:${100 * v / max}%` }))),
+      el('p', { class: 'doux', style: 'margin-top:10px' }, `Meilleur jour : ${nombre(max)} vues`)),
+    el('h2', {}, 'Derniers Shorts'),
+    el('div', { class: 'carte' }, ...(s.clips || []).slice(0, 10).map(c => el('a', { class: 'short', href: c.instagram?.url && (c.instagram.vues > (c.youtube?.vues || 0)) ? c.instagram.url : c.youtube?.url || '#', target: '_blank', rel: 'noopener' },
+      el('img', { src: c.miniature, alt: '', loading: 'lazy' }), el('div', {}, el('p', {}, c.titre), el('p', { class: 'doux' }, ilYa(c.date))), el('span', { class: 'chiffre' }, nombre(c.vues))))),
+    el('h2', {}, 'Le Pi'),
+    el('div', { class: 'carte pile' },
+      el('div', { class: 'ligne' }, el('strong', {}, retard < 150 ? 'En ligne' : 'Silencieux'), el('span', { class: 'badge ' + (retard < 150 ? 'vert' : 'ambre') }, ilYa(s.maj))),
+      el('p', { class: 'doux' }, [`${(pi.stock || []).length} clip${(pi.stock || []).length > 1 ? 's' : ''} en stock`, `${pi.sources_restantes ?? '?'} source${pi.sources_restantes > 1 ? 's' : ''} restante${pi.sources_restantes > 1 ? 's' : ''}`,
+        pi.temperature && Math.round(pi.temperature) + ' °C', pi.disque_libre_go != null && String(pi.disque_libre_go).replace('.', ',') + ' Go libres'].filter(Boolean).join(' · ')),
+      !(pi.stock || []).length ? el('p', { class: 'note', style: 'margin:0' }, 'Stock vide : aucun Short ne sera publié tant que le Pi n\'a pas préparé de nouveaux clips.') : null),
+  ].filter(Boolean));
+}
+
+function copier(texte, nom) {
+  // navigator.clipboard est refusé hors https : l'ancienne méthode marche partout
+  const z = el('textarea', { readonly: true, style: 'position:fixed;opacity:0' });
+  z.value = texte; document.body.append(z); z.select(); z.setSelectionRange(0, texte.length);
+  const ok = document.execCommand('copy'); z.remove();
+  toast(ok ? `Légende ${nom} copiée` : 'Copie impossible : appuie longtemps sur le texte');
+}
+
+async function decider(c, etat, message, bouton) {
+  bouton.closest('.carte').querySelectorAll('button').forEach(b => b.disabled = true);
+  try { await api('/api/clip/' + c.jeton, { etat }); toast(message); }
+  catch (e) { toast(e.message); }
+  dernier = ''; await charger();
+}
+
+const maj = s => s[0].toUpperCase() + s.slice(1);
+const NOMS = { youtube: 'YouTube', tiktok: 'TikTok' };
+const nomP = p => NOMS[p] || maj(p);
+const secondes = c => Math.round(c.duree) + ' s';
+
+function aValider(c) {
+  return el('article', { class: 'carte pile' },
+    el('video', { controls: true, playsinline: true, preload: 'none', poster: `/video/${c.jeton}/image`, src: `/video/${c.jeton}/apercu` }),
+    el('div', {}, el('p', { class: 'titre' }, c.titre), el('p', { class: 'doux' }, `${c.campagne} · ${secondes(c)}`)),
+    c.a_verifier?.length ? el('div', {}, el('strong', {}, 'À vérifier avant de dire oui'), el('ul', { class: 'doux' }, ...c.a_verifier.map(v => el('li', {}, v)))) : null,
+    el('div', { class: 'deux' },
+      el('button', { onclick: e => decider(c, 'refuse', 'Clip refusé', e.target) }, 'Refuser'),
+      el('button', { class: 'oui', onclick: e => decider(c, 'accepte', 'Clip accepté', e.target) }, 'OK')));
+}
+
+function aPoster(c) {
+  return el('article', { class: 'carte pile' },
+    el('div', {}, el('p', { class: 'titre' }, c.titre), el('p', { class: 'doux' }, `${c.campagne} · ${secondes(c)}`)),
+    el('a', { class: 'bouton', href: `/video/${c.jeton}/original` }, 'Enregistrer la vidéo'),
+    ...Object.entries(c.legendes || {}).map(([p, l]) => el('div', { class: 'pile' },
+      el('p', { class: 'legende' }, l),
+      el('button', { onclick: () => copier(l, nomP(p)) }, 'Copier la légende ' + nomP(p)))),
+    el('p', { class: 'note', style: 'margin:0' }, 'Une fois posté, tu as 30 minutes pour le soumettre.'),
+    c.url ? el('a', { class: 'bouton', href: c.url, target: '_blank', rel: 'noopener' }, 'Ouvrir la campagne') : null,
+    el('button', { class: 'oui', onclick: e => decider(c, 'soumis', 'C\'est noté', e.target) }, 'Posté et soumis'));
+}
+
+function fini(c) {
+  return el('article', { class: 'carte ligne' },
+    el('div', {}, el('p', { class: 'titre', style: 'font-size:15px' }, c.titre), el('p', { class: 'doux' }, c.campagne)),
+    el('span', { class: 'badge' + (c.etat === 'soumis' ? ' vert' : '') }, c.etat === 'soumis' ? 'Soumis' : 'Refusé'));
+}
+
+let dernier = '';
+async function charger() {
+  let d;
+  try { d = await api('/api/etat'); }
+  catch (e) {
+    // dans l'appli, « pas trouvé » et « pas encore cherché » se règlent au même endroit
+    $('relier').hidden = false; $('f-lien').hidden = true; $('travail').replaceChildren(); $('liste').replaceChildren(); dernier = '';
+    $('chercher').textContent = dansAppli ? 'Chercher le Pi' : 'Réessayer';
+    return;
+  }
+  $('relier').hidden = true; $('f-lien').hidden = false;
+  const t = d.travail;
+  $('travail').replaceChildren(...[
+    t.etape && el('div', { class: 'carte ligne', style: 'justify-content:flex-start' }, el('span', { class: 'point' }),
+      el('div', {}, el('strong', {}, t.etape), el('p', { class: 'doux' }, 'Ça prend plusieurs minutes, tu peux fermer l\'appli.'))),
+    t.erreur && el('p', { class: 'note mal', style: 'margin:0 0 14px' }, 'Création impossible : ' + t.erreur),
+    t.resultat && !d.clips.some(c => c.etat === 'a_valider') && el('p', { class: 'note', style: 'margin:0 0 14px' }, t.resultat),
+    t.attente > 0 && el('p', { class: 'doux', style: 'margin:0 0 14px' }, `${t.attente} vidéo${t.attente > 1 ? 's' : ''} en attente`),
+  ].filter(Boolean));
+  const cle = JSON.stringify(d.clips);
+  if (cle === dernier) return;           // ne pas couper une vidéo en cours de lecture
+  dernier = cle;
+  const g = e => d.clips.filter(c => c.etat === e);
+  const [v, p, f] = [g('a_valider'), g('accepte'), [...g('soumis'), ...g('refuse')]];
+  $('n').textContent = v.length; $('n').hidden = !v.length;
+  // un clip attend : il passe devant le champ de lien
+  $('liste').style.order = v.length ? -1 : 0; document.querySelector('#clips h1').style.order = -2;
+  $('liste').replaceChildren(...[
+    v.length && el('h2', {}, 'À valider'), ...v.map(aValider),
+    p.length && el('h2', {}, 'À poster'), ...p.map(aPoster),
+    f.length && el('h2', {}, 'Terminés'), ...f.slice(0, 20).map(fini),
+    !d.clips.length && el('p', { class: 'doux' }, 'Aucun clip pour le moment. Colle un lien pour commencer.'),
+  ].filter(Boolean));
+}
+
+async function campagnes() {
+  let l;
+  try { l = await api('/api/campagnes'); }
+  catch (e) { $('l-campagnes').replaceChildren(el('p', { class: 'note mal' }, e.message + ' Les campagnes s\'affichent sur le Wi-Fi de la maison.')); return; }
+  $('l-campagnes').replaceChildren(...l.map(c => el('article', { class: 'carte' },
+    el('div', { class: 'ligne' }, el('p', { class: 'titre' }, c.nom), el('span', { class: 'badge ' + (c.arret ? 'ambre' : 'vert') }, c.arret ? 'En pause' : 'Ouverte')),
+    c.reste != null ? el('div', { class: 'barre' }, el('i', { style: `width:${Math.min(100, 100 * c.reste / c.total)}%` })) : null,
+    el('p', { class: 'doux' }, c.reste != null ? `${nombre(c.reste)} $ restants sur ${nombre(c.total)} $` : 'Budget inconnu'),
+    c.arret ? el('p', { class: 'note' }, maj(c.arret)) : null,
+    el('p', { class: 'doux', style: 'margin:8px 0 14px' }, 'Vidéos acceptées : ' + c.sources.join(', ')),
+    el('a', { class: 'bouton', href: c.url, target: '_blank', rel: 'noopener' }, 'Ouvrir la campagne'))));
+}
+
+// L'appli Android cherche le Pi sur le Wi-Fi, puis recharge cette page ou appelle introuvable().
+$('chercher').onclick = () => {
+  erreur('e-pi');
+  if (!dansAppli) return charger();
+  $('chercher').disabled = true; $('chercher').textContent = 'Recherche en cours…';
+  location.href = 'campagnes://chercher';
+};
+window.trouve = () => { $('chercher').disabled = false; charger(); };
+window.introuvable = m => {
+  $('chercher').disabled = false; $('chercher').textContent = 'Chercher encore';
+  erreur('e-pi', m || 'Pi introuvable. Vérifie que tu es sur le Wi-Fi de la maison et que l\'appli tourne sur le Pi.');
+  $('f-pi').hidden = false;
+};
+$('f-pi').onsubmit = e => { e.preventDefault(); if ($('adresse').value.trim()) location.href = 'campagnes://adresse?v=' + encodeURIComponent($('adresse').value.trim()); };
+
+async function envoyer(campagne) {
+  erreur('e-lien'); $('choix').hidden = true;
+  try {
+    const d = await api('/api/lien', { lien: $('lien').value, campagne });
+    if (d.choix) {
+      $('choix').replaceChildren(el('strong', {}, 'Pour quelle campagne ?'), ...d.choix.map(c => el('button', { type: 'button', onclick: () => envoyer(c.id) }, c.nom)));
+      $('choix').hidden = false; return;
+    }
+    $('lien').value = ''; toast('C\'est parti'); setTimeout(charger, 400);
+  } catch (x) { erreur('e-lien', x.message); }
+}
+$('f-lien').onsubmit = e => { e.preventDefault(); envoyer(); };
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => montrer(b.dataset.page));
+
+$('apk').hidden = dansAppli;
+montrer(location.hash === '#clips' ? 'clips' : 'chaine');
+if (page !== 'clips') charger();            // pour la pastille « à valider »
+const relire = () => { if (document.hidden) return; if (page === 'chaine') chaine(); if ($('relier').hidden) charger(); };
+setInterval(relire, 5000);
+document.addEventListener('visibilitychange', () => { relire(); if (!document.hidden && page === 'clips') charger(); });
+</script>
+</body>
+</html>

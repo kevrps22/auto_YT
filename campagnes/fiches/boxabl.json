@@ -1,0 +1,23 @@
+{
+ "id": "boxabl",
+ "nom": "Boxabl Official Clipping",
+ "url": "https://contentrewards.com/c/campaigns/188c3e39-7850-4896-94df-e7a5be0cfec3",
+ "active": false,
+ "note": "Fiche incomplète : le brief détaillé et les liens vidéo manquent, et il faut un compte avec au moins 40 % d'audience US, UK, Canada ou Australie.",
+ "langue": "anglais",
+ "sources_autorisees": [],
+ "consignes": ["Make BOXABL the star of every clip: factory tours, home walkthroughs, product demos, celebrity collaborations."],
+ "interdits": ["Any Kanye West footage or mention.", "Footage that was not supplied for this campaign."],
+ "ordre_chronologique": false,
+ "duree": [15, 40],
+ "divulgation": {"ecran": "Ad", "legende": "#ad"},
+ "appel": "",
+ "hashtags": [],
+ "plateformes": {
+  "youtube": {"mentions": ["@BOXABL"]},
+  "instagram": {"mentions": ["@BOXABL"]}
+ },
+ "audience": "au moins 40 % US, UK, Canada, Australie",
+ "vues_min": 3000,
+ "budget_min_restant": 500
+}

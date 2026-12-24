@@ -11,3 +11,6 @@ google-auth-httplib2>=0.2.0
 # Telechargement des sources et page locale
 yt-dlp>=2026.1.1
 flask>=3.0
+# Campagnes Content Rewards : textes a l'ecran et effets sonores
+pillow>=10.0
+numpy>=1.26
