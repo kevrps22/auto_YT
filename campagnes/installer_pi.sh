@@ -51,8 +51,17 @@ libre=$(df -Pm "$racine" | awk 'NR==2 {print $4}')
 [ "$libre" -ge 3000 ] || echo "Attention : ${libre} Mo libres, un match en prend jusqu'a 1000."
 
 echo "== Bibliotheques"
-"$python" -m pip install -q numpy pillow flask requests google-genai yt-dlp \
-    google-api-python-client google-auth-oauthlib google-auth-httplib2
+# une par une et avec des reprises : le Wi-Fi du Pi decroche, et ce qui est fait reste fait
+for b in numpy pillow flask requests google-genai yt-dlp \
+         google-api-python-client google-auth-oauthlib google-auth-httplib2; do
+    for essai in 1 2 3 4 5 6 7 8; do
+        "$python" -m pip install -q --disable-pip-version-check --timeout 120 --retries 10 "$b" 2>/tmp/pip-$$.log && break
+        [ "$essai" -lt 8 ] || { tail -3 /tmp/pip-$$.log; arret "$b ne se telecharge pas : reseau trop instable, relance la commande."; }
+        echo "   $b : coupure, nouvel essai ($essai)"
+        sleep 5
+    done
+done
+rm -f /tmp/pip-$$.log
 
 echo "== Verification"
 "$python" campagnes/test_campagnes.py

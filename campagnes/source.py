@@ -5,6 +5,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -48,25 +49,52 @@ def apercu(lien: str) -> dict:
 
 
 def _direct(url: str, dst: Path) -> None:
-    """Telechargement en flux, repris nulle part : un fichier partiel est jete."""
-    tmp = dst.with_suffix(".part")
+    """Telechargement en flux, qui reprend ou il en etait : le Wi-Fi du Pi decroche
+    souvent, et un match pese 700 Mo. On abandonne apres 12 essais sans rien recevoir."""
+    tmp, marque, attendu, vides = dst.with_suffix(".part"), "", 0, 0
+    tmp.unlink(missing_ok=True)
     try:
-        with requests.get(url, stream=True, timeout=60) as r:
-            r.raise_for_status()
-            attendu = int(r.headers.get("Content-Length") or 0)
-            if attendu > TAILLE_MAX:
-                raise ValueError(f"video trop lourde : {attendu / 1e9:.1f} Go")
-            if shutil.disk_usage(dst.parent).free < attendu + 1e9:
-                raise ValueError("plus assez de place sur le disque")
-            recu = 0
-            with tmp.open("wb") as f:
-                for bloc in r.iter_content(1 << 20):
-                    recu += len(bloc)
-                    if recu > TAILLE_MAX:
-                        raise ValueError("video trop lourde")
-                    f.write(bloc)
-        if attendu and recu != attendu:
-            raise ValueError(f"telechargement incomplet : {recu} octets sur {attendu}")
+        while True:
+            recu = tmp.stat().st_size if tmp.exists() else 0
+            if attendu and recu == attendu:
+                break
+            try:
+                with requests.get(url, stream=True, timeout=60, headers={
+                        "Accept-Encoding": "identity",
+                        **({"Range": f"bytes={recu}-"} if recu and attendu else {}),
+                        **({"If-Range": marque} if recu and attendu and marque else {})}) as r:
+                    r.raise_for_status()
+                    reprise = r.status_code == 206
+                    if reprise and r.headers.get("Content-Range") != f"bytes {recu}-{attendu - 1}/{attendu}":
+                        raise ValueError("la video a change pendant le telechargement")
+                    recu = recu if reprise else 0           # fichier change, ou reprise refusee : depuis le debut
+                    attendu = recu + int(r.headers.get("Content-Length") or 0)
+                    if attendu == recu:
+                        attendu = 0                         # taille inconnue
+                    e = r.headers.get("ETag", "")
+                    marque = e if e.startswith('"') else r.headers.get("Last-Modified", "")
+                    if attendu > TAILLE_MAX:
+                        raise ValueError(f"video trop lourde : {attendu / 1e9:.1f} Go")
+                    if shutil.disk_usage(dst.parent).free < attendu - recu + 1e9:
+                        raise ValueError("plus assez de place sur le disque")
+                    with tmp.open("ab" if reprise else "wb") as f:
+                        for bloc in r.iter_content(1 << 18):
+                            recu, vides = recu + len(bloc), 0
+                            if recu > TAILLE_MAX:
+                                raise ValueError("video trop lourde")
+                            f.write(bloc)
+                if not attendu:
+                    break
+                if recu > attendu:
+                    raise ValueError(f"telechargement incoherent : {recu} octets sur {attendu}")
+                if recu < attendu:
+                    raise requests.ConnectionError("coupure")
+            except requests.RequestException as e:
+                code = e.response.status_code if e.response is not None else 0
+                vides += 1
+                if 400 <= code < 500 or vides >= 12:
+                    raise
+                time.sleep(min(60, 5 * vides))
         tmp.replace(dst)
     finally:
         tmp.unlink(missing_ok=True)

@@ -128,5 +128,66 @@ class Montage(unittest.TestCase):
         self.rendre("608x1080", False)
 
 
+
+class Coupures(unittest.TestCase):
+    """Un serveur qui coupe au milieu, comme le Wi-Fi du Pi."""
+    def essai(self, accepte_reprise=True, change=False, coupures=4, code=0, marque=True):
+        import os, tempfile, threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from pathlib import Path
+        from unittest import mock
+        import source
+        versions, vus = [os.urandom(3_000_000), os.urandom(3_000_000)], []
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):
+                n = len(vus)
+                vus.append(self.headers.get("Range"))
+                if code:
+                    self.send_error(code)
+                    return
+                v = 1 if change and n >= 2 else 0
+                d, debut = versions[v], 0
+                if accepte_reprise and vus[-1] and self.headers.get("If-Range") == (f'"{v}"' if marque else None):
+                    debut = int(vus[-1][6:-1])
+                self.send_response(206 if debut else 200)
+                if debut:
+                    self.send_header("Content-Range", f"bytes {debut}-{len(d) - 1}/{len(d)}")
+                if marque:
+                    self.send_header("ETag", f'"{v}"')
+                self.send_header("Content-Length", str(len(d) - debut))
+                self.end_headers()
+                self.wfile.write(d[debut:debut + 600_000] if n < coupures else d[debut:])
+
+            def log_message(self, *_):
+                pass
+
+        s = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(source.time, "sleep", lambda _: None):
+            dst = Path(t) / "v.mp4"
+            try:
+                source._direct(f"http://127.0.0.1:{s.server_port}/v.mp4", dst)
+                return versions.index(dst.read_bytes()), vus
+            finally:
+                s.shutdown(), s.server_close()
+                self.assertFalse(dst.with_suffix(".part").exists())
+
+    def test_reprend_ou_il_en_etait(self):
+        v, vus = self.essai()
+        self.assertEqual((v, len(vus)), (0, 5))
+        self.assertTrue(all(vus[1:]))
+        self.assertEqual((lambda r: (r[0], len(r[1])))(self.essai(marque=False)), (0, 5))   # clipro n'a pas d'ETag
+
+    def test_repart_de_zero_si_besoin(self):
+        self.assertEqual(self.essai(accepte_reprise=False)[0], 0)
+        self.assertEqual(self.essai(change=True)[0], 1)         # jamais un melange des deux fichiers
+
+    def test_lien_mort_sans_insister(self):
+        import requests
+        with self.assertRaises(requests.HTTPError):
+            self.essai(code=404)
+
+
 if __name__ == "__main__":
     unittest.main()
