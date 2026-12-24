@@ -51,11 +51,19 @@ libre=$(df -Pm "$racine" | awk 'NR==2 {print $4}')
 [ "$libre" -ge 3000 ] || echo "Attention : ${libre} Mo libres, un match en prend jusqu'a 1000."
 
 echo "== Bibliotheques"
-"$python" -m pip install -q numpy pillow flask requests google-genai
+"$python" -m pip install -q numpy pillow flask requests google-genai yt-dlp \
+    google-api-python-client google-auth-oauthlib google-auth-httplib2
 
 echo "== Verification"
 "$python" campagnes/test_campagnes.py
 "$python" campagnes/test_appli.py
+"$python" campagnes/test_quotidien.py
+
+if [ ! -f contentrewards.json ]; then
+    echo "== Connexion a Content Rewards"
+    "$python" campagnes/contentrewards.py --connexion \
+        || echo "Pas connecte : rien ne sera publie. A refaire : $python campagnes/contentrewards.py --connexion"
+fi
 
 echo "== Service"
 service | sudo tee "/etc/systemd/system/$nom.service" >/dev/null

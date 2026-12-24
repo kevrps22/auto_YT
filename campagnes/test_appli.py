@@ -1,5 +1,4 @@
 """python campagnes/test_appli.py   (serveur en memoire, rien ne sort)"""
-import json
 import subprocess
 import sys
 import tempfile
@@ -81,9 +80,12 @@ class TestAppli(unittest.TestCase):
             r.close()
         self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "soumis"}).status_code, 409)
         self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "accepte"}).status_code, 200)
-        self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "refuse"}).status_code, 409)
-        self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "soumis"}).status_code, 200)
-        self.assertEqual((self.etat(), self.c.get("/api/attente").json), ("soumis", []))
+        self.assertEqual((self.etat(), self.c.get("/api/attente").json), ("accepte", []))
+        # change d'avis avant le creneau : possible. Pendant ou apres la publication : non.
+        self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "refuse"}).status_code, 200)
+        for e in ("publication", "soumis"):
+            E.modifier("abcdef", etat=e)
+            self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "refuse"}).status_code, 409)
 
     def test_lien_etranger(self):
         self.assertEqual(self.c.post("/api/lien", json={"lien": "https://youtube.com/watch?v=x"}).status_code, 400)

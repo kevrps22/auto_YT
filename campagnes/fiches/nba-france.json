@@ -4,6 +4,14 @@
  "url": "https://contentrewards.com/c/campaigns/214bf1e1-be34-4cb0-be20-2fff2e2c9c35",
  "langue": "français",
  "sources_autorisees": ["clipro.tv"],
+ "videos": [
+  "https://clipro.tv/player?publishJobID=a2VlM2M0V0VUcVJ5WnIyaWJvU2c3Vm5rZ3RsL1RscWwwYWNvRjFRRkdMWT0=",
+  "https://clipro.tv/player?publishJobID=WktBUlNYYnBYTVB5VWEvRjdXUUZlN0tTbjdUeG9HVHFOUlBJUkU1K2sxbz0="
+ ],
+ "videos_exclues": [
+  "https://clipro.tv/player?publishJobID=RlRjK1o0WGhycmsyZjBLMHpFaDVBaUJTQ3UrRjUwVVcraUpweWU3UWtXND0=",
+  "https://clipro.tv/player?publishJobID=UXdpV0p3TWZsZ0pkMEtMWG9Odmd6WHk4dE9PVTBUNVBJTWVmeVc5WEh2WT0="
+ ],
  "consignes": [
   "Clips de basket courts et rythmés pour des fans de NBA en France.",
   "Commencer par l'action la plus forte dans les 3 premières secondes : dunk, tir décisif, contre, passe.",
@@ -20,6 +28,7 @@
  "duree": [12, 40],
  "divulgation": {"ecran": "Publicité", "legende": "#ad"},
  "appel": "Retrouvez la NBA sur Prime Video.",
+ "categorie_youtube": 17,
  "hashtags": ["#NBA", "#PrimeVideo", "#PrimeVideoSport"],
  "plateformes": {
   "youtube": {"mentions": ["@PrimeVideoSportFR"]},

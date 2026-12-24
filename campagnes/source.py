@@ -34,6 +34,19 @@ def _clipro(lien: str) -> tuple[str, str]:
     return d["contentUrl"], d.get("contentTitle", "")
 
 
+def apercu(lien: str) -> dict:
+    """Titre, duree et format d'une video, sans la telecharger."""
+    u = urlparse(lien)
+    if (u.hostname or "").endswith("clipro.tv"):
+        url, titre = _clipro(lien)
+    elif u.path.lower().endswith(".mp4"):
+        url, titre = lien, ""
+    else:                                       # page YouTube, Drive... : le lien suffit a la reconnaitre
+        return {"titre": lien, "duree": 0, "l": 9, "h": 16}
+    i = sonder(url)
+    return {"titre": titre or lien, "duree": i["duree"], "l": i["l"], "h": i["h"]}
+
+
 def _direct(url: str, dst: Path) -> None:
     """Telechargement en flux, repris nulle part : un fichier partiel est jete."""
     tmp = dst.with_suffix(".part")

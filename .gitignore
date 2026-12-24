@@ -2,6 +2,8 @@
 .env
 client_secret.json
 token.json
+contentrewards.json
+contentrewards.lock
 
 # --- medias : des gigaoctets de video, tout est regenerable ---
 media/

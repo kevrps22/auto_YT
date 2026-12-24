@@ -5,6 +5,11 @@ bloque les serveurs de centre de données) et **publier depuis la maison** (les
 envois faits depuis GitHub avaient fait brider la chaîne). Tout le reste —
 transcription, choix des moments, rendu des clips — part sur GitHub Actions.
 
+> **Depuis le 24/12/2026**, les posts quotidiens sont faits pour les campagnes Content
+> Rewards : voir `campagnes/README.md`. Mêmes commandes et mêmes minuteries, mais les
+> clips sont créés sur le Pi, et ni GitHub Actions ni `sources.txt` ne servent plus.
+> Ce qui suit décrit l'installation d'origine.
+
 ```
 09 h   soir.py --approvisionner    s'il reste ≤ 1 clip : nouvelle source → GitHub rend → récupère
 19 h   soir.py --publier           habille le meilleur clip et le publie

@@ -35,7 +35,9 @@ sys.path.insert(0, str(RACINE / "youtube"))
 import clipper as C          # noqa: E402
 import github_io as G        # noqa: E402
 import publier as P          # noqa: E402
-import soir as S             # noqa: E402
+import soir as S             # noqa: E402  (ajoute aussi campagnes/ au chemin)
+import etat as E             # noqa: E402
+import quotidien as Q        # noqa: E402
 
 # La chaine par son identifiant, qui ne change jamais : le 13/10, le passage de
 # @Attends_Quoi a @S1gularite a casse toutes les recherches par nom.
@@ -338,15 +340,16 @@ def sources_par_clip() -> dict[str, dict]:
                "invite": C.invite(idx.get("titre", "")) or idx.get("titre", "")[:40]}
         for c in idx.get("clips", []):
             out[_nu(c.get("titre", ""))] = src
+    for _, d in E.index():              # clips de campagne : le nom de la campagne
+        f = E.fiche(d["campagne"])
+        for c in d["clips"] if f else []:
+            out[_nu(Q.titre_youtube(c, f))] = {"id": f["id"], "invite": f["nom"]}
     return out
 
 
 def etat_pi() -> dict:
-    stock = [{"titre": c.get("titre", ""), "score": sc,
-              "source": C.invite(idx.get("titre", "")) or vid}
-             for sc, vid, n, c, idx in S.stock()]
-    faites = S.sources_faites()
-    restantes = [i for i in S.sources_choisies() if i not in faites]
+    stock = [{"titre": c["titre"], "score": c.get("score", 0), "source": f["nom"]}
+             for f, c in Q.clips("accepte")]
     # prochains creneaux : les deux heures fixes, en sautant ce qui est deja passe
     maintenant, prochaines = datetime.now(), []
     for j in range(3):
@@ -363,7 +366,7 @@ def etat_pi() -> dict:
     disque = shutil.disk_usage(C.MEDIA if C.MEDIA.exists() else RACINE)
     journal = S.LOG.read_text(encoding="utf-8").splitlines()[-15:] if S.LOG.exists() else []
     return {"stock": stock, "prochaines": prochaines,
-            "sources_restantes": len(restantes), "format": P.format_publie(),
+            "a_valider": len(Q.clips("a_valider")), "sources_restantes": Q.sources_restantes(), "format": P.format_publie(),
             "par_jour": P.par_jour(), "temperature": temp,
             "disque_libre_go": round(disque.free / 1e9, 1),
             "disque_total_go": round(disque.total / 1e9, 1), "journal": journal}

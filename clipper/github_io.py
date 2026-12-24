@@ -14,6 +14,7 @@ sinon l'acces deja enregistre par Git sur la machine (PC).
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
@@ -183,6 +184,28 @@ def deposer(rel: dict, fichier: Path) -> None:
         _envoyer(rel, nom, fichier, i * TRANCHE_MAX, longueur, f"[{i + 1}/{n}] ")
     _supprimer(rel, fichier.name)                          # l'entier ne doit pas trainer
     print(f"  envoye en {time.time() - t0:.0f} s", flush=True)
+
+
+@contextlib.contextmanager
+def temporaire(fichier: Path, nom: str):
+    """Adresse publique d'une video, le temps qu'Instagram la lise ; tout est efface ensuite."""
+    tag = f"temporaire-{nom}"
+    r = _api("GET", f"/releases/tags/{tag}")
+    rel = r.json() if r.status_code == 200 else _api("POST", "/releases", json={
+        "tag_name": tag, "target_commitish": BRANCHE, "name": tag, "prerelease": True,
+        "body": "Envoi en cours, efface automatiquement."}).json()
+    try:
+        _supprimer(rel, "clip.mp4")
+        _envoyer(rel, "clip.mp4", fichier, 0, fichier.stat().st_size)
+        url = f"https://github.com/{DEPOT}/releases/download/{tag}/clip.mp4"
+        # l'adresse finale, apres la redirection de GitHub (valable une heure)
+        yield requests.head(url, timeout=30, allow_redirects=False).headers.get("Location") or url
+    finally:
+        for chemin in (f"/releases/{rel['id']}", f"/git/refs/tags/{tag}"):
+            try:
+                _api("DELETE", chemin)
+            except (RuntimeError, requests.RequestException) as e:
+                print(f"menage GitHub incomplet : {chemin} ({str(e)[:80]})", flush=True)
 
 
 # Instant de lancement, par video. Sans lui, suivre() tombait sur un rendu

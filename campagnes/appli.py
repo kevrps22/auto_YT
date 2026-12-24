@@ -21,6 +21,7 @@ from flask import Flask, abort, jsonify, request, send_file
 
 ICI = Path(__file__).resolve().parent
 sys.path.insert(0, str(ICI))
+import contentrewards   # noqa: E402
 import creer as CR      # noqa: E402  (charge aussi le .env)
 import etat as E        # noqa: E402
 import fiche as F       # noqa: E402
@@ -93,7 +94,7 @@ def _budget(f: dict) -> dict:
 @app.get("/api/campagnes")
 def campagnes():
     return jsonify([{"id": f["id"], "nom": f["nom"], "url": f["url"], "sources": f["sources_autorisees"],
-                     "reste": e.get("reste"), "total": e.get("total"), "arret": F.raison_d_arret(f, e)}
+                     "reste": e.get("reste"), "total": e.get("total"), "arret": F.raison_d_arret(f, e), "auto": contentrewards.connecte()}
                     for f in E.fiches() for e in [_budget(f)]])
 
 
@@ -104,7 +105,7 @@ def etat():
         f = E.fiche(d["campagne"])
         for c in d["clips"]:
             clips.append({**{k: c.get(k) for k in ("jeton", "titre", "etat", "duree", "a_verifier",
-                                                   "textes", "legendes", "maj")},
+                                                   "textes", "legendes", "maj", "posts")},
                           "campagne": f["nom"] if f else d["campagne"], "url": f["url"] if f else None,
                           "source": d.get("titre_source"), "genere": d["genere"]})
     with _verrou:
@@ -181,7 +182,7 @@ def menage() -> None:
     limite = time.time() - GARDE_JOURS * 86400
     for p, d in E.index():
         for c in d["clips"]:
-            if c["etat"] in ("refuse", "soumis"):
+            if c["etat"] in ("refuse", "soumis", "a_voir"):
                 for f in p.parent.glob(f"{Path(c['fichier']).stem}.*"):
                     if f.stat().st_mtime < limite:
                         f.unlink()
@@ -208,7 +209,7 @@ def un_travail(campagne: str, url: str) -> None:
         fin = {"erreur": str(e)[:300]}
     with _verrou:
         _travail.clear()
-        _travail.update(fin)
+        _travail.update(fin, lien=url, fini=time.time())
 
 
 def travailler() -> None:

@@ -1,9 +1,13 @@
 """L'etat des clips de campagne, partage par la creation et l'appli.
 
-a_valider -> accepte -> soumis        (ou refuse)
+a_valider -> accepte -> publication -> soumis
+
+A cote : refuse, et a_voir (poste, mais une soumission a echoue).
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
 import threading
@@ -13,8 +17,18 @@ from pathlib import Path
 import fiche as F
 
 DOSSIER = Path(__file__).resolve().parent.parent / "media" / "campagnes"
-SUITES = {"a_valider": ("accepte", "refuse"), "accepte": ("soumis",)}
-_verrou = threading.RLock()
+SUITES = {"a_valider": ("accepte", "refuse"), "accepte": ("soumis", "refuse"), "a_voir": ("soumis",)}
+_fils = threading.Lock()
+
+
+@contextlib.contextmanager
+def _seul():
+    """L'appli et la publication du soir sont deux programmes : sans verrou commun, un
+    OK donne pendant un envoi effacerait la trace du post."""
+    DOSSIER.mkdir(parents=True, exist_ok=True)
+    with _fils, (DOSSIER / ".verrou").open("w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
 
 
 def ecrire(chemin: Path, donnees: dict) -> None:
@@ -46,12 +60,24 @@ def trouver(jeton: str) -> tuple[Path, dict, dict] | None:
 
 def changer(jeton: str, etat: str) -> dict | None:
     """Le clip mis a jour, ou None si ce passage n'est pas (ou plus) possible."""
-    with _verrou:
+    with _seul():
         t = trouver(jeton)
         if not t or etat not in SUITES.get(t[2]["etat"], ()):
             return None
         chemin, d, clip = t
         clip.update(etat=etat, maj=time.strftime("%Y-%m-%dT%H:%M"))
+        ecrire(chemin, d)
+        return clip
+
+
+def modifier(jeton: str, si: str | None = None, **champs) -> dict | None:
+    """Pour le programme, sans les limites de `changer`. `si` : seulement depuis cet etat."""
+    with _seul():
+        t = trouver(jeton)
+        if not t or (si and t[2]["etat"] != si):
+            return None
+        chemin, d, clip = t
+        clip.update(champs, maj=time.strftime("%Y-%m-%dT%H:%M"))
         ecrire(chemin, d)
         return clip
 

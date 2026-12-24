@@ -9,9 +9,11 @@ python campagnes/creer.py --liste
 python campagnes/creer.py nba-france "<lien d'une vidéo fournie>"
 python campagnes/test_campagnes.py
 python campagnes/test_appli.py
+python campagnes/test_quotidien.py
 ```
 
-- **Rien n'est publié.** Les clips sortent dans `media/campagnes/`, à l'état `a_valider`.
+- **Rien n'est publié sans ton OK** dans l'appli. Les clips sortent dans `media/campagnes/`,
+  à l'état `a_valider`.
 - Le programme s'arrête si la campagne est fermée, si son état est illisible, ou si
   le budget passe sous `budget_min_restant`.
 - Il refuse les vidéos qui ne viennent pas de `sources_autorisees`.
@@ -19,12 +21,35 @@ python campagnes/test_appli.py
   de la fiche et sont posés par le code, jamais par Gemini.
 - `active: false` met une fiche en pause ; `note` dit pourquoi.
 
+## Les posts quotidiens
+
+`quotidien.py`, lancé par `youtube/soir.py` (mêmes horaires qu'avant) :
+
+- **le matin**, s'il reste moins de 4 clips, il relit le brief de la campagne, prend le
+  prochain match et fait créer deux clips. `videos` dans la fiche sert de réserve si le
+  brief n'est pas lisible, `videos_exclues` liste celles à ne jamais reprendre ;
+- **à 12 h et 19 h**, il publie le meilleur clip accepté sur les plateformes de la fiche
+  (YouTube avec la case « promotion payée », Instagram), puis le soumet aussitôt.
+
+Il ne publie pas si le post ne pouvait pas être soumis : pas connecté, campagne fermée,
+budget sous la limite, trop de soumissions en attente.
+
+Connexion à Content Rewards, une fois puis tous les 90 jours, **sur le Pi** :
+
+```bash
+.venv/bin/python campagnes/contentrewards.py --connexion
+```
+
+`contentrewards.json` ne doit servir que sur un seul appareil : ne pas le copier.
+
+Pour Instagram, le clip passe par une release GitHub publique, effacée juste après.
+
 ## L'appli Android
 
 - **Chaîne** : vues, abonnés, derniers Shorts et état du Pi, lus dans le `stats.json`
   public de GitHub. Marche de partout, sans compte ni code.
-- **Clips** : coller un lien, regarder les clips, répondre **OK** ou **Refuser**, puis
-  récupérer la vidéo et les légendes. Sur le Wi-Fi de la maison.
+- **Clips** : coller un lien, regarder les clips, répondre **OK** ou **Refuser**.
+  Les clips acceptés partent tout seuls. Sur le Wi-Fi de la maison.
 - **Campagnes** : budget restant et état de chaque campagne.
 
 Installer : ouvrir `http://<adresse du Pi>:8770` sur le téléphone et toucher

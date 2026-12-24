@@ -126,6 +126,53 @@ def lien_public(vid: str, nom: str) -> str:
     raise RuntimeError(f"clip absent de la release GitHub ({r.status_code}) : {nom}")
 
 
+def envoyer_reel(video_url: str, texte: str, partenariat: bool = False) -> dict:
+    """Publie un Reel depuis une adresse publique : {"id", "url", "quand"}."""
+    tok = jeton()
+    ig = compte(tok)["user_id"]
+    corps = {"media_type": "REELS", "video_url": video_url, "caption": texte,
+             "share_to_feed": "true", "access_token": tok}
+    try:
+        c = _appel("POST", f"/{ig}/media", data={**corps, **({"is_paid_partnership": "true"} if partenariat else {})})
+    except RuntimeError as e:
+        if not partenariat:
+            raise
+        # le label n'est pas ouvert a tous les comptes ; la mention reste dans la video et la legende
+        print(f"Instagram : label « partenariat remunere » refuse ({e})", flush=True)
+        c = _appel("POST", f"/{ig}/media", data=corps)
+    _attendre(tok, c["id"])
+    try:
+        pub = _appel("POST", f"/{ig}/media_publish", data={"creation_id": c["id"], "access_token": tok})
+    except (RuntimeError, requests.RequestException):
+        time.sleep(15)
+        deja = en_ligne(texte)                  # parti malgre l'erreur ?
+        if deja:
+            return deja
+        raise
+    quand, lien = time.time(), ""
+    for _ in range(5):                          # le Reel est en ligne : ne pas perdre son lien pour une coupure
+        try:
+            lien = _appel("GET", f"/{pub['id']}", params={"fields": "permalink", "access_token": tok}).get("permalink", "")
+        except (RuntimeError, requests.RequestException):
+            pass
+        if lien:
+            break
+        time.sleep(10)
+    return {"id": pub["id"], "url": lien, "quand": quand}
+
+
+def en_ligne(texte: str) -> dict | None:
+    """Le Reel recent qui porte cette legende, s'il existe."""
+    d = _appel("GET", "/me/media", params={"fields": "id,caption,permalink,timestamp", "limit": 10,
+                                           "access_token": jeton()})
+    debut = texte.split("\n")[0].strip()
+    for m in d.get("data", []):
+        if (m.get("caption") or "").split("\n")[0].strip() == debut:
+            quand = datetime.fromisoformat(m["timestamp"].replace("+0000", "+00:00")).timestamp()
+            return {"id": m["id"], "url": m.get("permalink", ""), "quand": quand}
+    return None
+
+
 def publier(vid: str, n: int, simuler: bool = False) -> str:
     idx = P.index(vid)
     clip = idx["clips"][n - 1]
@@ -144,21 +191,12 @@ def publier(vid: str, n: int, simuler: bool = False) -> str:
         print("--simuler : rien n'a ete envoye a Instagram.")
         return ""
 
-    tok = jeton()
-    ig = compte(tok)["user_id"]
     # Avec la connexion Instagram, l'API exige un lien public (le 10/10, l'envoi
     # direct du fichier a ete refuse : « video_url is required »). Le clip est
     # deja dans la release GitHub publique ; on donne l'adresse finale du
     # fichier, apres la redirection de GitHub (valable une heure).
-    c = _appel("POST", f"/{ig}/media", data={
-        "media_type": "REELS", "video_url": lien_public(vid, clip.get("fichier_insta") or video.name),
-        "caption": texte,
-        "share_to_feed": "true", "access_token": tok})
-    _attendre(tok, c["id"])
-    pub = _appel("POST", f"/{ig}/media_publish",
-                 data={"creation_id": c["id"], "access_token": tok})
-    lien = _appel("GET", f"/{pub['id']}", params={"fields": "permalink",
-                                                   "access_token": tok}).get("permalink", "")
+    pub = envoyer_reel(lien_public(vid, clip.get("fichier_insta") or video.name), texte)
+    lien = pub["url"]
     jrn[cle] = {"date": datetime.now().isoformat(timespec="minutes"), "id": pub["id"],
                 "url": lien, "titre": clip.get("titre", "")}
     JOURNAL.parent.mkdir(parents=True, exist_ok=True)

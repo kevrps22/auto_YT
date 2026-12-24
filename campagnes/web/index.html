@@ -62,7 +62,6 @@ li { margin: 3px 0; overflow-wrap: anywhere; }
 .ligne { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .badge { flex: none; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 9px; background: #26262c; color: var(--doux); }
 .badge.vert { background: #11301d; color: #86efac; } .badge.ambre { background: #35260a; color: #fcd58a; }
-.legende { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; background: var(--fond); border-radius: 12px; padding: 12px; margin: 0; font-family: inherit; }
 nav { position: fixed; inset: auto 0 0; background: #0f0f12; border-top: 1px solid var(--bord); padding-bottom: env(safe-area-inset-bottom); }
 nav div { max-width: 560px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); }
 nav button { padding: 0 6px; font-size: 15px; background: none; border: 0; border-radius: 0; min-height: 62px; color: var(--doux); }
@@ -222,18 +221,10 @@ function dessiner(s, vieux) {
     el('h2', {}, 'Le Pi'),
     el('div', { class: 'carte pile' },
       el('div', { class: 'ligne' }, el('strong', {}, retard < 150 ? 'En ligne' : 'Silencieux'), el('span', { class: 'badge ' + (retard < 150 ? 'vert' : 'ambre') }, ilYa(s.maj))),
-      el('p', { class: 'doux' }, [`${(pi.stock || []).length} clip${(pi.stock || []).length > 1 ? 's' : ''} en stock`, `${pi.sources_restantes ?? '?'} source${pi.sources_restantes > 1 ? 's' : ''} restante${pi.sources_restantes > 1 ? 's' : ''}`,
+      el('p', { class: 'doux' }, [`${(pi.stock || []).length} clip${(pi.stock || []).length > 1 ? 's' : ''} prêt${(pi.stock || []).length > 1 ? 's' : ''}`, `${pi.sources_restantes ?? '?'} match${pi.sources_restantes > 1 ? 's' : ''} restant${pi.sources_restantes > 1 ? 's' : ''}`,
         pi.temperature && Math.round(pi.temperature) + ' °C', pi.disque_libre_go != null && String(pi.disque_libre_go).replace('.', ',') + ' Go libres'].filter(Boolean).join(' · ')),
-      !(pi.stock || []).length ? el('p', { class: 'note', style: 'margin:0' }, 'Stock vide : aucun Short ne sera publié tant que le Pi n\'a pas préparé de nouveaux clips.') : null),
+      !(pi.stock || []).length ? el('p', { class: 'note', style: 'margin:0' }, pi.a_valider ? `${pi.a_valider} clip${pi.a_valider > 1 ? 's attendent' : ' attend'} ton OK : rien ne part avant.` : 'Aucun clip prêt : rien ne sera publié pour le moment.') : null),
   ].filter(Boolean));
-}
-
-function copier(texte, nom) {
-  // navigator.clipboard est refusé hors https : l'ancienne méthode marche partout
-  const z = el('textarea', { readonly: true, style: 'position:fixed;opacity:0' });
-  z.value = texte; document.body.append(z); z.select(); z.setSelectionRange(0, texte.length);
-  const ok = document.execCommand('copy'); z.remove();
-  toast(ok ? `Légende ${nom} copiée` : 'Copie impossible : appuie longtemps sur le texte');
 }
 
 async function decider(c, etat, message, bouton) {
@@ -261,18 +252,27 @@ function aValider(c) {
 function aPoster(c) {
   return el('article', { class: 'carte pile' },
     el('div', {}, el('p', { class: 'titre' }, c.titre), el('p', { class: 'doux' }, `${c.campagne} · ${secondes(c)}`)),
-    el('a', { class: 'bouton', href: `/video/${c.jeton}/original` }, 'Enregistrer la vidéo'),
-    ...Object.entries(c.legendes || {}).map(([p, l]) => el('div', { class: 'pile' },
-      el('p', { class: 'legende' }, l),
-      el('button', { onclick: () => copier(l, nomP(p)) }, 'Copier la légende ' + nomP(p)))),
-    el('p', { class: 'note', style: 'margin:0' }, 'Une fois posté, tu as 30 minutes pour le soumettre.'),
+    c.etat === 'publication' ? el('p', { class: 'note', style: 'margin:0' }, 'Publication en cours…')
+      : el('p', { class: 'note bien', style: 'margin:0' }, 'Rien à faire : il sera posté et soumis tout seul, à 12 h ou 19 h.'),
+    c.etat === 'publication' ? null : el('button', { onclick: e => decider(c, 'refuse', 'Clip retiré', e.target) }, 'Ne pas le publier'));
+}
+
+function liens(c) {
+  return Object.entries(c.posts || {}).filter(([, p]) => p.url).map(([n, p]) => el('a', { class: 'bouton', href: p.url, target: '_blank', rel: 'noopener' }, 'Voir sur ' + nomP(n)));
+}
+
+function aVoir(c) {
+  return el('article', { class: 'carte pile' },
+    el('div', {}, el('p', { class: 'titre' }, c.titre), el('p', { class: 'doux' }, c.campagne)),
+    ...Object.entries(c.posts || {}).filter(([, p]) => !p.soumis).map(([n, p]) => el('p', { class: 'note mal', style: 'margin:0' }, `${nomP(n)} : posté, mais pas soumis. ${maj(p.motif || 'raison inconnue')}`)),
+    ...liens(c),
     c.url ? el('a', { class: 'bouton', href: c.url, target: '_blank', rel: 'noopener' }, 'Ouvrir la campagne') : null,
-    el('button', { class: 'oui', onclick: e => decider(c, 'soumis', 'C\'est noté', e.target) }, 'Posté et soumis'));
+    el('button', { onclick: e => decider(c, 'soumis', 'C\'est noté', e.target) }, 'C\'est réglé'));
 }
 
 function fini(c) {
   return el('article', { class: 'carte ligne' },
-    el('div', {}, el('p', { class: 'titre', style: 'font-size:15px' }, c.titre), el('p', { class: 'doux' }, c.campagne)),
+    el('div', { class: 'pile' }, el('div', {}, el('p', { class: 'titre', style: 'font-size:15px' }, c.titre), el('p', { class: 'doux' }, c.campagne)), ...liens(c)),
     el('span', { class: 'badge' + (c.etat === 'soumis' ? ' vert' : '') }, c.etat === 'soumis' ? 'Soumis' : 'Refusé'));
 }
 
@@ -299,15 +299,16 @@ async function charger() {
   if (cle === dernier) return;           // ne pas couper une vidéo en cours de lecture
   dernier = cle;
   const g = e => d.clips.filter(c => c.etat === e);
-  const [v, p, f] = [g('a_valider'), g('accepte'), [...g('soumis'), ...g('refuse')]];
+  const [v, p, r, f] = [g('a_valider'), [...g('publication'), ...g('accepte')], g('a_voir'), [...g('soumis'), ...g('refuse')]];
   $('n').textContent = v.length; $('n').hidden = !v.length;
   // un clip attend : il passe devant le champ de lien
   $('liste').style.order = v.length ? -1 : 0; document.querySelector('#clips h1').style.order = -2;
   $('liste').replaceChildren(...[
     v.length && el('h2', {}, 'À valider'), ...v.map(aValider),
-    p.length && el('h2', {}, 'À poster'), ...p.map(aPoster),
+    r.length && el('h2', {}, 'À régler'), ...r.map(aVoir),
+    p.length && el('h2', {}, 'Prêts à partir'), ...p.map(aPoster),
     f.length && el('h2', {}, 'Terminés'), ...f.slice(0, 20).map(fini),
-    !d.clips.length && el('p', { class: 'doux' }, 'Aucun clip pour le moment. Colle un lien pour commencer.'),
+    !d.clips.length && el('p', { class: 'doux' }, 'Aucun clip pour le moment. Le Pi en prépare chaque matin.'),
   ].filter(Boolean));
 }
 
@@ -320,6 +321,7 @@ async function campagnes() {
     c.reste != null ? el('div', { class: 'barre' }, el('i', { style: `width:${Math.min(100, 100 * c.reste / c.total)}%` })) : null,
     el('p', { class: 'doux' }, c.reste != null ? `${nombre(c.reste)} $ restants sur ${nombre(c.total)} $` : 'Budget inconnu'),
     c.arret ? el('p', { class: 'note' }, maj(c.arret)) : null,
+    c.auto === false ? el('p', { class: 'note mal' }, 'Content Rewards n\'est pas connecté sur le Pi : rien ne sera publié.') : null,
     el('p', { class: 'doux', style: 'margin:8px 0 14px' }, 'Vidéos acceptées : ' + c.sources.join(', ')),
     el('a', { class: 'bouton', href: c.url, target: '_blank', rel: 'noopener' }, 'Ouvrir la campagne'))));
 }
