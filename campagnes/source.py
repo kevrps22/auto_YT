@@ -94,11 +94,26 @@ def fenetre(info: dict) -> tuple[float, float] | None:
     return debut, debut + FENETRE
 
 
-def _direct(url: str, dst: Path) -> None:
-    """Telechargement en flux, qui reprend ou il en etait : le Wi-Fi du Pi decroche
-    souvent, et un match pese 700 Mo. On abandonne apres 12 essais sans rien recevoir."""
-    tmp, marque, attendu, vides = dst.with_suffix(".part"), "", 0, 0
+def _deja_recu(url: str, tmp: Path, note: Path) -> tuple[str, int]:
+    """(marque, taille attendue) d'un telechargement interrompu par un redemarrage, sinon ("", 0)."""
+    try:
+        n = json.loads(note.read_text(encoding="utf-8"))
+        if n["url"] == url.split("?")[0] and n["marque"] and 0 < tmp.stat().st_size <= n["attendu"]:
+            return n["marque"], n["attendu"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     tmp.unlink(missing_ok=True)
+    note.unlink(missing_ok=True)
+    return "", 0
+
+
+def _direct(url: str, dst: Path, avance=lambda pourcent: None) -> None:
+    """Telechargement en flux, qui reprend ou il en etait : le Wi-Fi du Pi decroche
+    souvent, et un match pese 700 Mo. On abandonne apres 12 essais sans rien recevoir.
+    Ce qui est recu reste sur le disque : ni un redemarrage ni une panne ne le perdent."""
+    tmp, note = dst.with_suffix(".part"), dst.with_suffix(".part.json")
+    marque, attendu = _deja_recu(url, tmp, note)
+    vides, dit, garder = 0, -1, False
     try:
         while True:
             recu = tmp.stat().st_size if tmp.exists() else 0
@@ -123,12 +138,16 @@ def _direct(url: str, dst: Path) -> None:
                         raise ValueError(f"video trop lourde : {attendu / 1e9:.1f} Go")
                     if shutil.disk_usage(dst.parent).free < attendu - recu + 1e9:
                         raise ValueError("plus assez de place sur le disque")
+                    note.write_text(json.dumps({"url": url.split("?")[0], "marque": marque, "attendu": attendu}), encoding="utf-8")
                     with tmp.open("ab" if reprise else "wb") as f:
                         for bloc in r.iter_content(1 << 18):
                             recu, vides = recu + len(bloc), 0
                             if recu > TAILLE_MAX:
                                 raise ValueError("video trop lourde")
                             f.write(bloc)
+                            if attendu and recu * 100 // attendu != dit:
+                                dit = recu * 100 // attendu
+                                avance(dit)
                 if not attendu:
                     break
                 if recu > attendu:
@@ -139,14 +158,17 @@ def _direct(url: str, dst: Path) -> None:
                 code = e.response.status_code if e.response is not None else 0
                 vides += 1
                 if 400 <= code < 500 or vides >= 12:
+                    garder = not 400 <= code < 500 and bool(marque and attendu)
                     raise
                 time.sleep(min(60, 5 * vides))
         tmp.replace(dst)
     finally:
-        tmp.unlink(missing_ok=True)
+        if not garder:
+            tmp.unlink(missing_ok=True)
+            note.unlink(missing_ok=True)
 
 
-def recuperer(f: dict, lien: str, dossier: Path) -> tuple[Path, str]:
+def recuperer(f: dict, lien: str, dossier: Path, avance=lambda pourcent: None) -> tuple[Path, str]:
     """(fichier, titre). Deja telecharge : on ne recommence pas."""
     if not F.source_autorisee(f, lien):
         raise ValueError("cette video ne vient pas d'une source fournie par la campagne")
@@ -158,10 +180,10 @@ def recuperer(f: dict, lien: str, dossier: Path) -> tuple[Path, str]:
     hote = (urlparse(lien).hostname or "").lower()
     if hote.endswith("clipro.tv"):
         url, titre = _clipro(lien)
-        _direct(url, dst)
+        _direct(url, dst, avance)
     elif urlparse(lien).path.lower().endswith(".mp4"):
         titre = Path(urlparse(lien).path).stem
-        _direct(lien, dst)
+        _direct(lien, dst, avance)
     else:                                       # YouTube, Google Drive, Vimeo...
         import yt_dlp
         # 1080p sur le petit cote, en H.264 : le Pi met une eternite a relire les autres

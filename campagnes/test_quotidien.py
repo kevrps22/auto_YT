@@ -295,5 +295,22 @@ class Titres(unittest.TestCase):
         self.assertFalse(Q._meme_post("", ""))
 
 
+class Verrous(unittest.TestCase):
+    def test_un_programme_tue_ne_bloque_pas(self):
+        import os, subprocess, tempfile
+        from unittest import mock
+        mort = subprocess.Popen(["true"])
+        mort.wait()
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(Q.S.C, "MEDIA", Path(t)), \
+                mock.patch.object(Q.S, "trace", lambda _: None):
+            v = Path(t) / "essai.lock"
+            v.write_text(str(mort.pid))                 # connexion SSH coupee
+            with Q.S.Verrou("essai"):
+                self.assertEqual(v.read_text(), str(os.getpid()))
+                with self.assertRaises(SystemExit):     # lui est bien vivant
+                    Q.S.Verrou("essai").__enter__()
+            self.assertFalse(v.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

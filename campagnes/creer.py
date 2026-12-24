@@ -53,7 +53,7 @@ def creer(nom: str, lien: str, n: int = 2, fichier_choix: str | None = None,
                                json.loads(ancien.read_text(encoding="utf-8"))["clips"]):
         raise RuntimeError("cette video a deja un clip accepte : on n'y touche pas")
     suivi("Téléchargement de la vidéo")
-    video, titre = S.recuperer(f, lien, dossier / "src")
+    video, titre = S.recuperer(f, lien, dossier / "src", lambda p: suivi(f"Téléchargement de la vidéo : {p} %"))
     info = S.sonder(video)
     print(f"{titre} ({info['duree']:.0f} s, {info['l']}x{info['h']})")
     suivi("Recherche des meilleurs moments")

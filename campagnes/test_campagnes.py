@@ -184,6 +184,45 @@ class Coupures(unittest.TestCase):
         self.assertEqual(self.essai(accepte_reprise=False)[0], 0)
         self.assertEqual(self.essai(change=True)[0], 1)         # jamais un melange des deux fichiers
 
+    def test_reprend_apres_un_redemarrage(self):
+        """Le debut est deja sur le disque : seule la suite est demandee, si c'est bien le meme fichier."""
+        import json, os, tempfile
+        from pathlib import Path
+        from unittest import mock
+        import requests, source
+        tout, url, vus, dits = os.urandom(1_000_000), "https://x.fr/v.mp4", [], []
+
+        def get(u, headers, **_):
+            vus.append(headers.get("Range"))
+            debut = int(vus[-1][6:-1]) if vus[-1] else 0
+            r = mock.MagicMock(status_code=206 if debut else 200)
+            r.headers = {"Content-Length": str(len(tout) - debut), "Last-Modified": "hier",
+                         "Content-Range": f"bytes {debut}-{len(tout) - 1}/{len(tout)}"}
+            r.iter_content = lambda n: [tout[debut:]]
+            r.__enter__.return_value = r
+            return r
+
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(source.time, "sleep", lambda _: None), \
+                mock.patch.object(source.shutil, "disk_usage", lambda _: mock.Mock(free=9e9)):
+            dst = Path(t) / "v.mp4"
+            part, note = dst.with_suffix(".part"), dst.with_suffix(".part.json")
+            for lien, attendu in ((url + "?jeton=2", "bytes=400000-"), ("https://x.fr/autre.mp4", None)):
+                part.write_bytes(tout[:400_000])
+                note.write_text(json.dumps({"url": url, "marque": "hier", "attendu": len(tout)}))
+                vus.clear()
+                with mock.patch.object(source.requests, "get", get):
+                    source._direct(lien, dst, dits.append)
+                self.assertEqual((vus, dst.read_bytes() == tout), ([attendu], True))
+                self.assertFalse(part.exists() or note.exists())
+            self.assertEqual(dits, [100, 100])
+            # reseau mort : ce qui est recu attend le prochain essai
+            part.write_bytes(tout[:400_000])
+            note.write_text(json.dumps({"url": url, "marque": "hier", "attendu": len(tout)}))
+            with mock.patch.object(source.requests, "get", side_effect=requests.ConnectionError), \
+                    self.assertRaises(requests.ConnectionError):
+                source._direct(url, dst)
+            self.assertEqual(part.stat().st_size, 400_000)
+
     def test_lien_mort_sans_insister(self):
         import requests
         with self.assertRaises(requests.HTTPError):

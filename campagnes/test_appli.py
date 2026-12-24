@@ -27,9 +27,11 @@ class TestAppli(unittest.TestCase):
         A._travail.clear(), A._budgets.clear()
         while not A.travaux.empty():
             A.travaux.get_nowait()
-        self.c = A.app.test_client()
+        self.c, self.lances, self.vrai_lancer = A.app.test_client(), [], A._lancer
+        A._lancer = lambda: self.lances.append(1)
 
     def tearDown(self):
+        A._lancer = self.vrai_lancer
         A.CR.creer, A.F.etat_en_ligne = self.vrais
         self.tmp.cleanup()
 
@@ -106,6 +108,40 @@ class TestAppli(unittest.TestCase):
         A.CR.creer = rate
         A.un_travail("nba-france", LIEN)
         self.assertEqual(self.c.get("/api/etat").json["travail"]["erreur"], "budget presque epuise")
+
+    def test_rien_de_perdu_au_redemarrage(self):
+        for _ in range(2):                                      # le meme lien deux fois : un seul travail
+            self.c.post("/api/lien", json={"lien": LIEN})
+        self.assertEqual(A.travaux.qsize(), 1)
+        for _ in range(3):
+            A.travaux.get_nowait()                              # l'appli s'arrete en plein travail
+            A.reprendre()
+            self.assertEqual(A.travaux.qsize(), 1)
+        A.travaux.get_nowait()
+        A.reprendre()                                           # cette video fait tout tomber : on arrete
+        self.assertEqual((A.travaux.qsize(), A._file()), (0, []))
+
+    def test_travail_fini_oublie(self):
+        self.c.post("/api/lien", json={"lien": LIEN})
+        self.assertEqual(len(A._file()), 1)
+        A.suivant()
+        self.assertEqual((A._file(), self.etat()), ([], "a_valider"))
+
+    def test_prepare_tout_seul_quand_il_n_y_a_rien(self):
+        self.assertTrue(A.preparer())
+        self.assertFalse(A.preparer())                          # pas deux fois de suite
+        p = E.DOSSIER / "preparation.json"
+        E.ecrire(p, {**A.json.loads(p.read_text()), "quand": 0})
+        self.c.post("/api/lien", json={"lien": LIEN})
+        self.assertFalse(A.preparer())                          # une video est deja en cours
+        A._garder_file([])
+        self.assertTrue(A.preparer())
+        E.ecrire(p, {**A.json.loads(p.read_text()), "vu": []})
+        self.assertTrue(A.preparer())                           # les campagnes ont change
+        self.creer("nba-france", LIEN)
+        p.unlink()
+        self.assertFalse(A.preparer())                          # un clip attend deja
+        self.assertEqual(len(self.lances), 3)
 
     def test_campagnes(self):
         self.assertEqual([(c["id"], c["arret"]) for c in self.c.get("/api/campagnes").json], [("nba-france", None)])

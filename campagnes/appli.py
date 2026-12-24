@@ -8,6 +8,7 @@ GitHub et s'affichent de partout. Rien n'est publie : l'appli sert a envoyer un 
 from __future__ import annotations
 
 import ipaddress
+import json
 import queue
 import shutil
 import socket
@@ -126,6 +127,7 @@ def regles(nom: str):
     tmp.write_text(texte, encoding="utf-8")
     tmp.replace(F.AUTO / f"{nom}.txt")
     if not f.get("auto"):                       # fiche faite a la main : seuls les liens servent
+        preparer()
         return jsonify(ok=True, videos=len(contentrewards.liens_du_brief(f, {})))
     _dernier[0] = 0
     return jsonify(ok=True, recherche=_actualiser())
@@ -142,6 +144,7 @@ def _actualiser() -> bool:
     def tache():
         try:
             D.actualiser(lambda t: print(t, flush=True), vieux=12 * 3600)
+            preparer()                          # une campagne vient peut-etre d'etre rejointe
         except Exception as e:                  # noqa: BLE001 (le serveur doit survivre)
             print(f"{type(e).__name__} : {e}", flush=True)
         finally:
@@ -183,7 +186,7 @@ def lien():
         return jsonify(erreur="Ce lien ne vient d'aucune de tes campagnes actives."), 400
     if len(possibles) > 1:
         return jsonify(choix=[{"id": f["id"], "nom": f["nom"]} for f in possibles])
-    travaux.put((possibles[0]["id"], url))
+    ajouter(possibles[0]["id"], url)
     return jsonify(ok=True)
 
 
@@ -230,8 +233,70 @@ def _dire(**k) -> None:
         _travail.update(k)
 
 
+def _file() -> list[dict]:
+    """Les videos a traiter, sur le disque : une mise a jour ou une coupure de courant ne perd rien."""
+    try:
+        return json.loads((E.DOSSIER / "file.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def _garder_file(file: list[dict]) -> None:
+    E.DOSSIER.mkdir(parents=True, exist_ok=True)
+    E.ecrire(E.DOSSIER / "file.json", file)
+
+
+def ajouter(campagne: str, url: str) -> None:
+    """Une video deja en cours ou en attente n'est pas faite deux fois."""
+    with _verrou:
+        file = _file()
+        if any(t["lien"] == url and t["campagne"] == campagne for t in file):
+            return
+        _garder_file(file + [{"campagne": campagne, "lien": url, "essais": 0}])
+    travaux.put((campagne, url))
+
+
+def reprendre() -> None:
+    """Au demarrage : ce qui n'etait pas fini. Trois fois au plus, si c'est la video qui fait tout tomber."""
+    with _verrou:
+        file = [{**t, "essais": t["essais"] + 1} for t in _file() if t["essais"] < 3]
+        _garder_file(file)
+    for t in file:
+        travaux.put((t["campagne"], t["lien"]))
+
+
+def _lancer() -> None:
+    p = subprocess.Popen([sys.executable, "youtube/soir.py", "--approvisionner"], cwd=ICI.parent)
+    threading.Thread(target=p.wait, daemon=True).start()
+
+
+def preparer() -> bool:
+    """Plus aucun clip : on n'attend pas 9 h le lendemain. Au plus toutes les 3 heures,
+    ou des que les campagnes ou leurs regles changent."""
+    if any(c["etat"] in ("a_valider", "accepte") for _, d in E.index() for c in d["clips"]):
+        return False
+    vu = [[f["id"], len(f.get("videos", [])), (r := F.AUTO / f"{f['id']}.txt").exists() and r.stat().st_mtime] for f in E.fiches()]
+    p = E.DOSSIER / "preparation.json"
+    with _verrou:
+        if _file():
+            return False
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+            if d["vu"] == vu and time.time() - d["quand"] < 3 * 3600:
+                return False
+        except (OSError, ValueError, KeyError):
+            pass
+        E.DOSSIER.mkdir(parents=True, exist_ok=True)
+        E.ecrire(p, {"vu": vu, "quand": time.time()})
+    _lancer()
+    return True
+
+
 def menage() -> None:
     limite = time.time() - GARDE_JOURS * 86400
+    for f in E.DOSSIER.glob("*/src/*.part*"):   # telechargements abandonnes
+        if f.stat().st_mtime < time.time() - 3 * 86400:
+            f.unlink()
     for p, d in E.index():
         for c in d["clips"]:
             if c["etat"] in ("refuse", "soumis", "a_voir"):
@@ -264,13 +329,16 @@ def un_travail(campagne: str, url: str) -> None:
         _travail.update(fin, lien=url, fini=time.time())
 
 
+def suivant() -> None:
+    t = travaux.get()
+    un_travail(*t)
+    with _verrou:
+        _garder_file([x for x in _file() if (x["campagne"], x["lien"]) != t])
+
+
 def travailler() -> None:
     while True:
-        t = travaux.get()
-        try:
-            un_travail(*t)
-        finally:
-            travaux.task_done()
+        suivant()
 
 
 def _ip() -> str:
@@ -286,7 +354,9 @@ def main() -> int:
     if not shutil.which("ffmpeg"):
         print("ffmpeg est absent")
         return 1
+    reprendre()
     threading.Thread(target=travailler, daemon=True).start()
+    threading.Timer(60, preparer).start()
     print(f"Appli prete sur http://{_ip()}:{PORT}", flush=True)
     app.run(host="0.0.0.0", port=PORT, threaded=True)
     return 0

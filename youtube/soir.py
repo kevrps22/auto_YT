@@ -60,13 +60,23 @@ class Verrou:
         self.f = C.MEDIA / f"{tache}.lock"
 
     def __enter__(self):
-        if self.f.exists() and time.time() - self.f.stat().st_mtime < 6 * 3600:
+        if self.f.exists() and time.time() - self.f.stat().st_mtime < 6 * 3600 and self._vivant():
             trace(f"{self.f.stem} deja en cours depuis "
                   f"{(time.time() - self.f.stat().st_mtime) / 60:.0f} min : on s'arrete")
             sys.exit(1)
         self.f.parent.mkdir(parents=True, exist_ok=True)
         self.f.write_text(str(os.getpid()), encoding="utf-8")
         return self
+
+    def _vivant(self) -> bool:
+        """Une connexion SSH coupee tue le programme sans enlever son verrou."""
+        try:
+            os.kill(int(self.f.read_text(encoding="utf-8")), 0)
+        except ProcessLookupError:
+            return False
+        except (OSError, ValueError):
+            pass
+        return True
 
     def __exit__(self, *_):
         self.f.unlink(missing_ok=True)
