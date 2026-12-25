@@ -22,6 +22,8 @@ class TestAppli(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         E.DOSSIER = A.CR.MEDIA = Path(self.tmp.name)
+        self.vrai_auto, A.F.AUTO = A.F.AUTO, Path(self.tmp.name) / "auto"      # jamais les vraies campagnes du Pi
+        A.CT.regler(False)                              # comme si tu validais toi-meme
         self.vrais = A.CR.creer, A.F.etat_en_ligne
         A.CR.creer, A.F.etat_en_ligne = self.creer, lambda f, p=0: {"connu": True, "ouverte": True, "reste": 900.0, "total": 1000.0}
         A._travail.clear(), A._budgets.clear()
@@ -32,6 +34,7 @@ class TestAppli(unittest.TestCase):
 
     def tearDown(self):
         A._lancer = self.vrai_lancer
+        A.F.AUTO = self.vrai_auto
         A.CR.creer, A.F.etat_en_ligne = self.vrais
         self.tmp.cleanup()
 
@@ -83,6 +86,7 @@ class TestAppli(unittest.TestCase):
         self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "soumis"}).status_code, 409)
         self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "accepte"}).status_code, 200)
         self.assertEqual((self.etat(), self.c.get("/api/attente").json), ("accepte", []))
+        self.assertNotIn("resultat", self.c.get("/api/etat").json["travail"])     # plus rien a valider : on ne l'annonce plus
         # change d'avis avant le creneau : possible. Pendant ou apres la publication : non.
         self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "refuse"}).status_code, 200)
         for e in ("publication", "soumis"):
@@ -146,6 +150,36 @@ class TestAppli(unittest.TestCase):
     def test_campagnes(self):
         self.assertEqual([(c["id"], c["arret"]) for c in self.c.get("/api/campagnes").json], [("nba-france", None)])
 
+
+    def test_publier_sans_demander(self):
+        from unittest import mock
+        self.assertEqual(self.c.post("/api/reglages", json={"auto": "oui"}).status_code, 400)
+        with mock.patch.object(A.CT, "relire", return_value=(True, "")):
+            self.assertTrue(self.c.post("/api/reglages", json={"auto": True}).get_json()["ok"])
+            A.un_travail("nba-france", LIEN)
+        d = self.c.get("/api/etat").get_json()
+        self.assertEqual((d["auto"], self.etat(), "resultat" in d["travail"]), (True, "accepte", False))
+        self.assertEqual(self.c.post("/api/clip/abcdef", json={"etat": "refuse"}).status_code, 200)     # tu peux toujours refuser
+
+    def test_gains(self):
+        from unittest import mock
+        A._releve[0] = 0
+        with mock.patch.object(A.GA, "relever") as lire:
+            for _ in range(3):
+                self.assertIsNone(self.c.get("/api/gains").get_json()["etat"])
+            self.assertEqual(lire.call_count, 1)                    # leur site n'est pas relu a chaque fois
+        self.assertEqual(self.c.get("/api/gains", environ_base={"REMOTE_ADDR": "8.8.8.8"}).status_code, 403)
+
+    def test_regles_envoyees_a_l_inscription(self):
+        from unittest import mock
+        page, t = "11111111-2222-3333-4444-555555555555", "Les regles de la campagne, avec un lien https://youtu.be/x"
+        with mock.patch.object(A.F, "AUTO", Path(self.tmp.name) / "auto"), mock.patch.object(A, "_actualiser", lambda: True):
+            envoi = lambda **k: self.c.post("/api/rejointe", json=k).status_code
+            self.assertEqual([envoi(page="../../x", texte=t), envoi(page=page, texte="court"), envoi(page=page, texte=t)], [400, 400, 200])
+            self.assertEqual(A.F.regles(f"page-{page}"), t)
+            nba = A.F.charger("nba-france")["url"].rsplit("/", 1)[-1]       # fiche faite a la main : rangees sous son nom
+            self.assertEqual((envoi(page=nba, texte=t), A.F.regles("nba-france")), (200, t))
+            self.assertNotIn(f"page-{page}", A.F.noms())
 
     def test_coller_les_regles(self):
         from unittest import mock

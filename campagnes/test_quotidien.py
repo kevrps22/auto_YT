@@ -41,7 +41,7 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         t = Path(self.tmp.name)
         self.lignes, self.postes, self.session = [], [], FausseSession()
-        self.erreurs = {}
+        self.erreurs, self.relus, self.document = {}, [], ""
         (t / "c" / "nba-france").mkdir(parents=True)
         def poster(p):
             def f(fiche, clip):
@@ -58,7 +58,8 @@ class Base(unittest.TestCase):
                   mock.patch.object(Q.time, "sleep", lambda s: None)):
             c.start()
             self.addCleanup(c.stop)
-        for c in (mock.patch.object(F, "AUTO", t / "auto"), mock.patch.object(Q.D, "actualiser", lambda *a, **k: None)):
+        for c in (mock.patch.object(F, "AUTO", t / "auto"), mock.patch.object(Q.D, "actualiser", lambda *a, **k: None),
+                  mock.patch.object(Q.CT, "passer", lambda trace: self.relus.append(1)), mock.patch.object(Q.DOC, "lire", lambda t: (self.document, []))):
             c.start()
             self.addCleanup(c.stop)
         self.addCleanup(self.tmp.cleanup)
@@ -293,6 +294,22 @@ class Titres(unittest.TestCase):
         self.assertLessEqual(len(Q.titre_youtube({"titre": "x" * 120}, f)), 100)
         self.assertTrue(Q._meme_post("https://youtu.be/a_B?x=1", "https://www.youtube.com/watch?v=a_B"))
         self.assertFalse(Q._meme_post("", ""))
+
+
+class DocumentJoint(Base):
+    def test_matchs_lus_dans_le_document(self):
+        self.document = "Match https://www.clipro.tv/player?publishJobID=neuf= et https://pirate.com/x"
+        f = F.charger("nba-france")
+        self.assertTrue(f["documents"])
+        with mock.patch.object(CR, "trouver", lambda *a: {"description": None}):
+            Q._relire_brief(f, mock.Mock())
+        self.assertEqual(Q._videos(f)["liens"], ["https://www.clipro.tv/player?publishJobID=neuf="])
+
+    def test_relecture_avant_de_publier(self):
+        Q.publier(simuler=True)
+        self.assertEqual(self.relus, [])
+        Q.publier()
+        self.assertEqual(self.relus, [1])
 
 
 class Verrous(unittest.TestCase):

@@ -4,7 +4,8 @@ Le matin : cherche des campagnes a proposer, lit le brief de celles qui ont ete
 rejointes, puis, si peu de clips attendent, fait creer des clips par l'appli. A 12 h et 19 h : publie le meilleur clip ACCEPTE dans
 l'appli, puis soumet chaque post aussitot (leur limite : 30 minutes).
 
-Rien ne part sans ton OK, ni si le post ne pourrait pas etre soumis ensuite :
+Un clip part apres ton OK, ou apres une relecture automatique (controle.py) si l'appli
+est reglee sur « Publier sans me demander ». Rien ne part si le post ne pourrait pas etre soumis ensuite :
 connexion absente, campagne fermee ou budget presque vide, trop de clips en attente.
 """
 from __future__ import annotations
@@ -24,7 +25,9 @@ for d in ("clipper", "youtube", "campagnes"):
     sys.path.insert(0, str(RACINE / d))
 
 import contentrewards as CR  # noqa: E402
+import controle as CT        # noqa: E402
 import decouverte as D       # noqa: E402
+import documents as DOC      # noqa: E402
 import etat as E             # noqa: E402
 import fiche as F            # noqa: E402
 import github_io as G        # noqa: E402
@@ -116,7 +119,10 @@ def _relire_brief(f: dict, session: CR.Session) -> None:
     if not c:
         trace(f"{f['nom']} : introuvable parmi les campagnes rejointes")
         return
-    liens = CR.liens_du_brief(f, c)
+    joint, fermes = DOC.lire("\n".join([*f.get("documents", []), F.regles(f["id"])]))
+    for u in fermes:
+        trace(f"{f['nom']} : document illisible, {u}")
+    liens = CR.liens_du_brief(f, {"description": f"{c.get('description') or ''}\n{joint}"})
     trace(f"{f['nom']} : {len(liens)} video(s) dans le brief")
     if liens:
         _garder(f, {**_videos(f), "liens": liens})
@@ -155,7 +161,7 @@ def _creer(f: dict, lien: str) -> bool:
         except (requests.RequestException, ValueError, KeyError):
             continue
         if t.get("lien") == lien and t.get("fini", 0) >= debut:
-            trace(f"{f['nom']} : " + (t.get("resultat") or f"ECHEC de la creation : {t.get('erreur')}"))
+            trace(f"{f['nom']} : " + (f"ECHEC de la creation : {t['erreur']}" if t.get("erreur") else t.get("resultat") or "clips faits, deja vus dans l'appli"))
             if t.get("erreur"):
                 m = _videos(f)
                 m["echecs"][SRC.cle(lien)] = m["echecs"].get(SRC.cle(lien), 0) + 1
@@ -173,6 +179,8 @@ def _appli_repond() -> bool:
 
 
 def approvisionner(simuler: bool = False) -> None:
+    if not simuler:
+        CT.passer(trace)
     reste, cible = len(clips("a_valider", "accepte")), 2 * P.par_jour()
     trace(f"campagnes : {reste} clip(s) en reserve, dont {len(clips('a_valider'))} a valider dans l'appli")
     session = CR.Session() if CR.connecte() else None
@@ -439,6 +447,8 @@ def publier(simuler: bool = False) -> None:
         trace(raison + (" (ignore en simulation)" if simuler else ", on s'arrete"))
         if not simuler:
             return
+    if not simuler:
+        CT.passer(trace)                        # ceux que Gemini n'avait pas pu relire
     prets = clips("accepte")
     if not prets:
         trace(f"AUCUN CLIP VALIDE : rien a publier ({len(clips('a_valider'))} attendent ton OK dans l'appli)")

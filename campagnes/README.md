@@ -11,10 +11,12 @@ python campagnes/test_campagnes.py
 python campagnes/test_appli.py
 python campagnes/test_quotidien.py
 python campagnes/test_decouverte.py
+python campagnes/test_controle.py
 ```
 
-- **Rien n'est publié sans ton OK** dans l'appli. Les clips sortent dans `media/campagnes/`,
-  à l'état `a_valider`.
+- **Publier sans me demander** (réglage de l'appli, actif par défaut) : Gemini relit chaque clip fini
+  (`controle.py`) et écarte ceux qui ont un vrai problème. Sans réponse de Gemini, le clip attend.
+  Réglage coupé : rien n'est publié sans ton OK. Les clips sortent dans `media/campagnes/`.
 - Le programme s'arrête si la campagne est fermée, si son état est illisible, ou si
   le budget passe sous `budget_min_restant`.
 - Il refuse les vidéos qui ne viennent pas de `sources_autorisees`.
@@ -31,15 +33,14 @@ python campagnes/test_decouverte.py
    trop encadré en France (jeux d'argent, crypto, placements, minceur, adulte). Gemini juge
    le reste, puis la page de chaque candidate est contrôlée : tarif réel **pour des vues de
    France**, minimum de vues (5 000 au plus), budget restant par plateforme.
-2. **Rejoindre** : à la main, sur leur site. Leur accès officiel ne le permet pas, et le
-   brief n'est visible qu'après.
-3. **Préparer** : il repère la campagne rejointe, lit son brief (et les Google Docs publics
-   joints), et écrit sa fiche dans `media/fiches_auto/`. Liens, comptes et hashtags doivent
+2. **Rejoindre** : dans l'appli Android, qui ouvre la page de la campagne. Tu te connectes une fois
+   (code reçu par e-mail) et tu rejoins toi-même ; l'appli envoie alors les règles et les liens au Pi.
+3. **Préparer** : il repère la campagne rejointe, lit son brief (et les Google Docs et pages Notion
+   publics joints, relus chaque matin : `documents.py`), et écrit sa fiche dans `media/fiches_auto/`. Liens, comptes et hashtags doivent
    figurer mot pour mot dans le brief, sinon ils sont ignorés. Une campagne impossible
    (voix off, public américain…) est mise de côté, et l'appli dit pourquoi.
-4. **Coller les règles**, une fois par campagne : l'accès officiel ne donne que le résumé
-   public. S'il ne contient aucune vidéo, la campagne reste « À compléter » dans l'appli
-   jusqu'à ce que ses règles et ses liens y soient collés (`media/fiches_auto/<id>.txt`).
+4. **Coller les règles à la main** reste possible si l'appli n'a pas pu les lire
+   (`media/fiches_auto/<id>.txt`).
 
 Chaînes, playlists et dossiers du brief sont dépliés (15 vidéos récentes). D'une vidéo de
 plus de 40 minutes, il ne prend que la demi-heure la plus revue.
@@ -76,7 +77,9 @@ Pour Instagram, le clip passe par une release GitHub publique, effacée juste ap
 
 - **Chaîne** : vues, abonnés, derniers Shorts et état du Pi, lus dans le `stats.json`
   public de GitHub. Marche de partout, sans compte ni code.
-- **Clips** : coller un lien, regarder les clips, répondre **OK** ou **Refuser**.
+- **Gains** (en haut de « Chaîne ») : semaine, mois, total, à retirer. Lus sur le Pi avec ton
+  compte Content Rewards (`gains.py`), jamais envoyés sur GitHub.
+- **Clips** : coller un lien, regarder les clips, en retirer un avant son départ.
   Les clips acceptés partent tout seuls. Sur le Wi-Fi de la maison.
 - **Campagnes** : budget et règles des campagnes rejointes, et celles à rejoindre.
 
@@ -84,7 +87,7 @@ Installer : ouvrir `http://<adresse du Pi>:8770` sur le téléphone et toucher
 « Installer l'appli Android ». Ensuite l'appli trouve le Pi toute seule (« Chercher le Pi »).
 
 Il n'y a pas de mot de passe : le serveur ne répond qu'au réseau local, et toute personne
-sur ce Wi-Fi peut ouvrir la page.
+sur ce Wi-Fi peut ouvrir la page, gains compris.
 
 **Ne pas ouvrir le port 8770 sur Internet** : il n'y a ni mot de passe ni
 chiffrement. Pour les clips hors de la maison, passer par un VPN comme Tailscale.

@@ -5,10 +5,10 @@
 
 1. `chercher`  : la liste publique de Content Rewards -> les campagnes qui conviennent
    a la chaine, montrees dans l'appli. Rejoindre reste un geste humain : leur acces
-   officiel ne le permet pas, et le brief n'est visible qu'apres.
+   officiel ne le permet pas, et cela engage sur les conditions de la campagne.
 2. `preparer`  : pour chaque campagne rejointe, Gemini lit le brief et remplit la fiche.
-   Leur acces officiel n'en donne souvent que le resume : les regles et les liens se
-   collent alors dans l'appli, une fois par campagne.
+   Leur acces officiel n'en donne souvent que le resume : l'appli Android envoie le reste
+   au moment de l'inscription (`/api/rejointe`), et les documents joints sont relus ici.
 
 Le brief est un texte ecrit par d'autres. Rien de ce que Gemini en tire n'est cru sur
 parole : un lien, une mention ou un hashtag doit figurer mot pour mot dans le brief.
@@ -31,6 +31,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import choix as CH             # noqa: E402
 import contentrewards as CR    # noqa: E402
+import documents as DOC        # noqa: E402
 import etat as E               # noqa: E402
 import fiche as F              # noqa: E402
 
@@ -151,6 +152,34 @@ def conditions(page: str) -> dict:
     return out
 
 
+def regles_publiques(page: str) -> str:
+    """Les consignes que la marque a remplies sur la page publique : legende, mentions, demarches.
+    Les liens des videos, eux, n'y sont pas : il faut etre connecte et inscrit pour les voir."""
+    morceaux = re.findall(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)', page)
+    texte, lire_json = "".join(json.loads(m) for m in morceaux), json.JSONDecoder().raw_decode
+
+    def objet(cle: str, defaut):
+        for m in re.finditer(rf'"{cle}":(?=["{{])', texte):
+            try:
+                v = lire_json(texte, m.end())[0]
+            except ValueError:
+                continue
+            if isinstance(v, type(defaut)) and v and not str(v).startswith("$"):
+                return v
+        return defaut
+    consignes, legende, demande = objet("guidelines", "").strip(), objet("rules", {}).get("caption"), objet("requirement", {})
+    lignes = [consignes] if consignes else []
+    legende = legende if isinstance(legende, dict) else {}
+    for cle, debut in (("mentions", "Mentions a mettre dans la legende"), ("hashtags", "Hashtags de la legende")):
+        if isinstance(legende.get(cle), list) and legende[cle]:
+            lignes.append(f"{debut} : " + " ".join(str(x) for x in legende[cle]))
+    for cle, phrase in (("faceOnCamera", "Il faut montrer son visage face camera."), ("linkInBio", "Il faut mettre leur lien dans sa bio."),
+                        ("brandLogo", "Le logo de la marque doit etre visible."), ("preApproval", "Chaque clip doit etre approuve par la marque avant d'etre publie.")):
+        if demande.get(cle) is True:
+            lignes.append(phrase)
+    return "\n".join(lignes)[:8000]
+
+
 def _tarif_france(p: dict) -> tuple[float, int]:
     """(dollars pour 1000 vues de France, vues minimum) d'apres leur acces officiel."""
     r = p.get("country_rates")
@@ -249,21 +278,6 @@ def propositions(n: int = 12) -> list[dict]:
 
 
 # ------------------------------------------------------------------ les fiches
-def _documents(brief: str) -> tuple[str, list[str]]:
-    """Les consignes sont souvent dans un Google Doc : on lit son texte s'il est public."""
-    texte, fermes = "", []
-    for ident in list(dict.fromkeys(re.findall(r"https://docs\.google\.com/document/d/([\w-]{20,})", brief)))[:3]:
-        try:
-            r = requests.get(f"https://docs.google.com/document/d/{ident}/export", params={"format": "txt"}, timeout=40)
-            r.raise_for_status()
-            if "text/plain" not in r.headers.get("Content-Type", ""):
-                raise ValueError("document ferme")
-            texte += "\n\n[DOCUMENT JOINT]\n" + r.content.decode("utf-8-sig", "replace")[:30000]
-        except (requests.RequestException, ValueError):
-            fermes.append(f"https://docs.google.com/document/d/{ident}")
-    return texte, fermes
-
-
 def _demande_fiche(nom: str, brief: str) -> str:
     return f"""Lis le brief de la campagne « {nom} ». Un programme va decouper les videos fournies,
 ajouter des textes a l'ecran et publier les clips sur une {CHAINE}.
@@ -371,20 +385,30 @@ def preparer(session: CR.Session) -> int:
         if any(_nom(f["nom"]) == _nom(c["name"]) for f in a_la_main):
             continue
         brief, ancienne = html.unescape(c.get("description") or "").strip(), faites.get(c["id"])
-        collees = F.regles(ancienne["id"]) if ancienne else ""
+        page = noms.get(_nom(c["name"]))
+        collees = (F.regles(f"page-{page}") if page else "") or (F.regles(ancienne["id"]) if ancienne else "")
         if collees:
             brief += "\n\n[REGLES DETAILLEES]\n" + collees
-        page = noms.get(_nom(c["name"]))
+        publiques = ancienne.get("publiques", "") if ancienne else ""
+        if page and c["status"] == "active":
+            try:
+                rep = requests.get(PAGE + page, timeout=40)
+                rep.raise_for_status()
+                publiques = regles_publiques(rep.text)
+            except (requests.RequestException, ValueError):
+                pass                        # Wi-Fi coupe : on garde celles d'avant
+        if publiques:
+            brief += "\n\n[CONSIGNES DE LA PAGE]\n" + publiques
         if ancienne and ancienne.get("brief") == _empreinte(brief) and ancienne["url"] == (PAGE + page if page else LISTES[1]) \
                 and time.time() - ancienne.get("lue", 0) < 3 * 86400:
             continue                        # relue quand le brief change, et tous les 3 jours pour les documents joints
-        joint, fermes = _documents(brief)
+        joint, fermes = DOC.lire(brief)
         if ancienne and page and ancienne["url"] == PAGE + page and ancienne["empreinte"] == _empreinte(brief + joint):
             f = {**ancienne, "lue": time.time()}
         else:
             f = composer(c, brief + joint, CH.interroger(_demande_fiche(c["name"], brief + joint)), page, bool(collees))
             f["a_lire"] = [f"Consignes fermées au Pi, à lire toi-même : {u}" for u in fermes] + f["a_lire"]
-            f.update(brief=_empreinte(brief), lue=time.time())
+            f.update(brief=_empreinte(brief), lue=time.time(), publiques=publiques)
             if ancienne:                    # les clips deja faits restent ranges sous le meme nom
                 f["id"] = ancienne["id"]
         E.ecrire(F.AUTO / f"{F.verifier(f)['id']}.json", f)

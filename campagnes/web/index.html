@@ -26,7 +26,7 @@ button, a.bouton {
 }
 button:active, a.bouton:active { opacity: .7; }
 button:disabled { opacity: .45; }
-button.fort { background: var(--rouge); border-color: var(--rouge); color: #1a0006; }
+button.fort, a.bouton.fort { background: var(--rouge); border-color: var(--rouge); color: #1a0006; }
 button.oui { background: var(--vert); border-color: var(--vert); color: #04210e; }
 :focus-visible { outline: 3px solid var(--bleu); outline-offset: 2px; }
 input { width: 100%; padding: 0 14px; background: var(--fond); border: 1px solid #3a3a43; color: var(--texte); }
@@ -81,6 +81,7 @@ details { margin-bottom: 12px; }
 <main>
   <section id="chaine" hidden>
     <h1 id="nom">Chaîne</h1>
+    <div id="l-gains"></div>
     <div id="l-chaine"><p class="doux">Chargement…</p></div>
     <a class="bouton" id="apk" href="/appli.apk" hidden>Installer l'appli Android</a>
   </section>
@@ -107,6 +108,8 @@ details { margin-bottom: 12px; }
     </form>
     <div id="travail" role="status"></div>
     <div id="liste"></div>
+    <label class="carte ligne" id="reglage" hidden><span><strong>Publier sans me demander</strong><br><span class="doux">Le Pi relit chaque clip avant de le poster, et écarte ceux qui ont un problème.</span></span>
+      <input type="checkbox" id="auto" style="width:28px;height:28px;flex:none;accent-color:var(--vert)"></label>
   </section>
 
   <section id="campagnes" hidden>
@@ -159,7 +162,7 @@ function montrer(p) {
   page = p;
   for (const s of ['chaine', 'clips', 'campagnes']) $(s).hidden = s !== p;
   document.querySelectorAll('nav button').forEach(b => b.dataset.page === p ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
-  if (p === 'chaine') chaine(); else if (p === 'clips') charger(); else campagnes();
+  if (p === 'chaine') { chaine(); argent(); } else if (p === 'clips') charger(); else campagnes();
   scrollTo(0, 0);
 }
 
@@ -232,6 +235,30 @@ function dessiner(s, vieux) {
   ].filter(Boolean));
 }
 
+// ------------------------------------------------------------ l'argent : lu sur le Pi, jamais sur GitHub
+const dollars = c => (c / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
+const ETATS = { approved: 'Accepté', pending: 'En attente', rejected: 'Refusé' };
+let argentLe = 0;
+async function argent() {
+  if (Date.now() - argentLe < 30000) return;
+  argentLe = Date.now();
+  let d = null, loin = false;
+  try { d = await api('/api/gains'); if (d.etat) try { localStorage.setItem('gains', JSON.stringify(d)); } catch {} }
+  catch { loin = true; try { d = JSON.parse(localStorage.getItem('gains')); } catch {} }
+  if (!d) return;
+  const g = d.etat;
+  if (!g) { $('l-gains').replaceChildren(el('div', { class: 'carte' }, el('p', { class: 'titre' }, 'Argent gagné'), el('p', { class: d.erreur ? 'note mal' : 'doux' }, d.erreur || 'Le Pi lit tes gains, ça prend une minute…'))); if (!d.erreur) argentLe = Date.now() - 25000; return; }
+  const ligne = (n, v) => el('tr', {}, el('td', {}, n), el('td', {}, v));
+  $('l-gains').replaceChildren(el('div', { class: 'carte' }, el('p', { class: 'doux' }, 'Gagné ces 7 derniers jours'), el('p', { class: 'geant' }, dollars(g.semaine)),
+    el('table', { class: 'tab', style: 'margin-top:10px' }, ligne('30 derniers jours', dollars(g.mois)), ligne('Depuis toujours', dollars(g.total)),
+      ligne('Pas encore versé', dollars(g.a_venir)), ligne('À retirer maintenant', dollars(g.retirable))),
+    el('p', { class: 'doux', style: 'margin-top:10px' }, `${g.acceptes} post${g.acceptes > 1 ? 's' : ''} accepté${g.acceptes > 1 ? 's' : ''}, ${g.attente} en attente, ${g.refuses} refusé${g.refuses > 1 ? 's' : ''} · relevé ${ilYa(d.quand * 1000)}`),
+    g.attente ? el('p', { class: 'doux', style: 'margin-top:6px' }, 'Un post en attente compte pour 0 $ tant que la marque ne l\'a pas accepté.') : null,
+    d.erreur && !loin ? el('p', { class: 'note mal' }, d.erreur) : null,
+    g.posts.length ? el('details', { style: 'margin:8px 0 0' }, el('summary', {}, 'Détail par post'), ...g.posts.map(p => el('a', { class: 'short', href: p.url || '#', target: '_blank', rel: 'noopener' },
+      el('div', {}, el('p', {}, `${nomP(p.plateforme)} · ${p.campagne || 'Campagne terminée'}`), el('p', { class: 'doux' }, `${ETATS[p.etat] || p.etat} · ${nombre(p.vues)} vues · ${ilYa(p.date)}`)), el('span', { class: 'chiffre' }, dollars(p.gain))))) : null));
+}
+
 async function decider(c, etat, message, bouton) {
   bouton.closest('.carte').querySelectorAll('button').forEach(b => b.disabled = true);
   try { await api('/api/clip/' + c.jeton, { etat }); toast(message); }
@@ -256,6 +283,7 @@ function aValider(c) {
 
 function aPoster(c) {
   return el('article', { class: 'carte pile' },
+    el('video', { controls: true, playsinline: true, preload: 'none', poster: `/video/${c.jeton}/image`, src: `/video/${c.jeton}/apercu` }),
     el('div', {}, el('p', { class: 'titre' }, c.titre), el('p', { class: 'doux' }, `${c.campagne} · ${secondes(c)}`)),
     c.etat === 'publication' ? el('p', { class: 'note', style: 'margin:0' }, 'Publication en cours…')
       : el('p', { class: 'note bien', style: 'margin:0' }, 'Rien à faire : il sera posté et soumis tout seul, à 12 h ou 19 h.'),
@@ -277,11 +305,17 @@ function aVoir(c) {
 
 function fini(c) {
   return el('article', { class: 'carte ligne' },
-    el('div', { class: 'pile' }, el('div', {}, el('p', { class: 'titre', style: 'font-size:15px' }, c.titre), el('p', { class: 'doux' }, c.campagne)), ...liens(c)),
+    el('div', { class: 'pile' }, el('div', {}, el('p', { class: 'titre', style: 'font-size:15px' }, c.titre), el('p', { class: 'doux' }, c.campagne), c.etat === 'refuse' && c.motif ? el('p', { class: 'doux' }, 'Écarté par le Pi : ' + c.motif) : null), ...liens(c)),
     el('span', { class: 'badge' + (c.etat === 'soumis' ? ' vert' : '') }, c.etat === 'soumis' ? 'Soumis' : 'Refusé'));
 }
 
-let dernier = '';
+let dernier = '', auto = false;
+$('auto').onchange = async e => {
+  const c = e.target; c.disabled = true;
+  try { await api('/api/reglages', { auto: c.checked }); toast(c.checked ? 'Les clips partiront tout seuls' : 'Rien ne partira sans ton OK'); }
+  catch (x) { c.checked = !c.checked; toast(x.message); }
+  c.disabled = false; dernier = ''; charger();
+};
 async function charger() {
   let d;
   try { d = await api('/api/etat'); }
@@ -292,6 +326,7 @@ async function charger() {
     return;
   }
   $('relier').hidden = true; $('f-lien').hidden = false;
+  auto = !!d.auto; $('reglage').hidden = d.auto == null; if (!$('auto').disabled) $('auto').checked = auto;
   const t = d.travail;
   $('travail').replaceChildren(...[
     t.etape && el('div', { class: 'carte ligne', style: 'justify-content:flex-start' }, el('span', { class: 'point' }),
@@ -300,16 +335,16 @@ async function charger() {
     t.resultat && !d.clips.some(c => c.etat === 'a_valider') && el('p', { class: 'note', style: 'margin:0 0 14px' }, t.resultat),
     t.attente > 0 && el('p', { class: 'doux', style: 'margin:0 0 14px' }, `${t.attente} vidéo${t.attente > 1 ? 's' : ''} en attente`),
   ].filter(Boolean));
-  const cle = JSON.stringify(d.clips);
+  const cle = JSON.stringify([d.clips, auto]);
   if (cle === dernier) return;           // ne pas couper une vidéo en cours de lecture
   dernier = cle;
   const g = e => d.clips.filter(c => c.etat === e);
   const [v, p, r, f] = [g('a_valider'), [...g('publication'), ...g('accepte')], g('a_voir'), [...g('soumis'), ...g('refuse')]];
-  $('n').textContent = v.length; $('n').hidden = !v.length;
+  $('n').textContent = v.length; $('n').hidden = !v.length || auto;
   // un clip attend : il passe devant le champ de lien
   $('liste').style.order = v.length ? -1 : 0; document.querySelector('#clips h1').style.order = -2;
   $('liste').replaceChildren(...[
-    v.length && el('h2', {}, 'À valider'), ...v.map(aValider),
+    v.length && el('h2', {}, auto ? 'En attente de relecture' : 'À valider'), v.length && auto && el('p', { class: 'doux', style: 'margin-bottom:12px' }, 'Le Pi va les relire tout seul. Tu peux aussi répondre toi-même.'), ...v.map(aValider),
     r.length && el('h2', {}, 'À régler'), ...r.map(aVoir),
     p.length && el('h2', {}, 'Prêts à partir'), ...p.map(aPoster),
     f.length && el('h2', {}, 'Terminés'), ...f.slice(0, 20).map(fini),
@@ -329,7 +364,7 @@ async function envoyerRegles(c, zone, mal, bouton) {
 
 function coller(c) {
   const zone = el('textarea', { id: 'regles-' + c.id, placeholder: 'Colle ici tout le texte de la campagne, avec les liens' }), mal = el('p', { class: 'note mal', role: 'alert', hidden: true });
-  return el('details', { open: c.a_coller }, el('summary', {}, c.collees ? 'Remplacer les règles collées' : 'Coller les règles de la campagne'),
+  return el('details', { open: c.a_coller && !dansAppli }, el('summary', {}, c.collees ? 'Remplacer les règles collées' : 'Coller les règles à la main'),
     el('div', { class: 'pile' }, el('label', { class: 'doux', for: 'regles-' + c.id }, 'Ouvre la campagne sur leur site, copie ses règles et les liens des vidéos, puis colle tout ici.'),
       zone, el('button', { class: 'fort', onclick: e => envoyerRegles(c, zone, mal, e.target) }, 'Envoyer au Pi'), mal));
 }
@@ -350,23 +385,29 @@ async function campagnes() {
     c.vues_min ? el('p', { class: 'doux', style: 'margin-top:8px' }, `Payé à partir de ${nombre(c.vues_min)} vues par post`) : null,
     c.audience ? el('p', { class: 'doux', style: 'margin-top:8px' }, 'Public demandé : ' + c.audience) : null,
     c.regles?.length ? el('details', {}, el('summary', {}, 'Règles suivies par le Pi'), el('ul', { class: 'doux' }, ...c.regles.map(x => el('li', {}, x)))) : null,
+    c.a_coller && dansAppli ? el('a', { class: 'bouton fort', style: 'margin-top:12px', href: lienRejoindre(c.url) }, 'Récupérer ses règles') : null,
     c.collees != null ? coller(c) : null,
     el('a', { class: 'bouton', style: 'margin-top:12px', href: c.url, target: '_blank', rel: 'noopener' }, 'Ouvrir la campagne'))));
   await decouverte();
 }
+
+// Dans l'appli Android, la page s'ouvre dedans : elle lit les règles dès que tu es inscrit et les envoie au Pi.
+const lienRejoindre = u => dansAppli ? 'campagnes://rejoindre?id=' + encodeURIComponent(u.split('/').pop()) : u;
+window.rejointe = () => { toast('Règles envoyées au Pi, il les lit'); montrer('campagnes'); };
 
 let encore, enCours = false;
 async function decouverte() {
   let d;
   try { d = await api('/api/decouverte'); } catch { return; }       // un Pi pas encore mis à jour
   $('l-decouverte').replaceChildren(...[el('h2', {}, 'À rejoindre'),
-    el('p', { class: 'doux', style: 'margin-bottom:12px' }, 'Le Pi a trié les campagnes ouvertes. Rejoins celles qui te plaisent sur leur site, puis reviens ici : si leurs règles manquent, tu pourras les coller.'),
+    el('p', { class: 'doux', style: 'margin-bottom:12px' }, dansAppli ? 'Le Pi a trié les campagnes ouvertes. Rejoins celles qui te plaisent : leurs règles et leurs vidéos arrivent toutes seules sur le Pi.'
+      : 'Le Pi a trié les campagnes ouvertes. Rejoins celles qui te plaisent sur leur site, puis reviens ici pour coller leurs règles.'),
     ...d.propositions.map(p => el('article', { class: 'carte pile' },
       el('div', { class: 'ligne' }, el('p', { class: 'titre' }, p.nom), el('span', { class: 'badge vert' }, p.tarif.toLocaleString('fr-FR', { minimumFractionDigits: 2 }) + ' $')),
       el('p', {}, (p.francais ? 'En français. ' : '') + p.resume),
       el('p', { class: 'doux' }, `Pour 1 000 vues · ${nombre(p.reste)} $ restants · ${p.plateformes.map(nomP).join(' et ')}`),
       p.vues_min ? el('p', { class: 'doux' }, `Payé à partir de ${nombre(p.vues_min)} vues par post`) : null,
-      el('a', { class: 'bouton', href: p.url, target: '_blank', rel: 'noopener' }, 'Voir et rejoindre'))),
+      el('a', { class: 'bouton', href: lienRejoindre(p.url), ...(dansAppli ? {} : { target: '_blank', rel: 'noopener' }) }, 'Voir et rejoindre'))),
     d.recherche ? el('div', { class: 'carte ligne', style: 'justify-content:flex-start', role: 'status' }, el('span', { class: 'point' }), el('p', {}, 'Le Pi met la liste à jour…'))
       : !d.propositions.length ? el('p', { class: 'doux' }, 'Rien d\'intéressant pour le moment. Le Pi cherche à nouveau chaque matin.') : null].filter(Boolean));
   clearTimeout(encore);
@@ -407,7 +448,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => montrer(b
 $('apk').hidden = dansAppli;
 montrer(location.hash === '#clips' ? 'clips' : 'chaine');
 if (page !== 'clips') charger();            // pour la pastille « à valider »
-const relire = () => { if (document.hidden) return; if (page === 'chaine') chaine(); if ($('relier').hidden) charger(); };
+const relire = () => { if (document.hidden) return; if (page === 'chaine') { chaine(); argent(); } if ($('relier').hidden) charger(); };
 setInterval(relire, 5000);
 document.addEventListener('visibilitychange', () => { relire(); if (!document.hidden && page === 'clips') charger(); if (!document.hidden && page === 'campagnes') campagnes(); });
 </script>

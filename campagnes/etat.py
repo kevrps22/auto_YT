@@ -38,6 +38,12 @@ def ecrire(chemin: Path, donnees: dict) -> None:
     os.replace(tmp, chemin)
 
 
+def ecrire_texte(chemin: Path, texte: str) -> None:
+    tmp = chemin.with_name(chemin.name + ".tmp")
+    tmp.write_text(texte, encoding="utf-8")
+    os.replace(tmp, chemin)
+
+
 def index() -> list[tuple[Path, dict]]:
     out = []
     for p in sorted(DOSSIER.glob("*/*.json"), key=lambda p: p.stat().st_mtime, reverse=True):

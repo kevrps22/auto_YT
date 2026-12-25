@@ -3,13 +3,15 @@
     python campagnes/appli.py            tourne en continu (service sur le Pi)
 
 Ne repond qu'au reseau de la maison. Les chiffres de la chaine, eux, viennent de
-GitHub et s'affichent de partout. Rien n'est publie : l'appli sert a envoyer un lien, regarder les clips et dire oui ou non.
+GitHub et s'affichent de partout. Rien n'est publie d'ici : l'appli sert a rejoindre des
+campagnes, regarder les clips, les refuser, et suivre les gains.
 """
 from __future__ import annotations
 
 import ipaddress
 import json
 import queue
+import re
 import shutil
 import socket
 import subprocess
@@ -23,10 +25,12 @@ from flask import Flask, abort, jsonify, request, send_file
 ICI = Path(__file__).resolve().parent
 sys.path.insert(0, str(ICI))
 import contentrewards   # noqa: E402
+import controle as CT   # noqa: E402
 import creer as CR      # noqa: E402  (charge aussi le .env)
 import decouverte as D  # noqa: E402
 import etat as E        # noqa: E402
 import fiche as F       # noqa: E402
+import gains as GA      # noqa: E402
 
 PORT = 8770
 GARDE_JOURS = 7                 # un clip refuse ou soumis libere ensuite la carte du Pi
@@ -123,14 +127,52 @@ def regles(nom: str):
     if not 40 <= len(texte) <= 60_000:
         return jsonify(erreur="Ce texte est trop court ou trop long pour être des règles."), 400
     F.AUTO.mkdir(parents=True, exist_ok=True)
-    tmp = F.AUTO / f"{nom}.txt.tmp"
-    tmp.write_text(texte, encoding="utf-8")
-    tmp.replace(F.AUTO / f"{nom}.txt")
+    E.ecrire_texte(F.AUTO / f"{nom}.txt", texte)
+    (F.AUTO / f"page-{f['url'].rsplit('/', 1)[-1]}.txt").unlink(missing_ok=True)     # le texte colle remplace celui de l'appli
     if not f.get("auto"):                       # fiche faite a la main : seuls les liens servent
         preparer()
         return jsonify(ok=True, videos=len(contentrewards.liens_du_brief(f, {})))
     _dernier[0] = 0
     return jsonify(ok=True, recherche=_actualiser())
+
+
+@app.post("/api/rejointe")
+def rejointe():
+    """L'appli Android, a l'inscription : le texte et les liens de la page, vus avec ton compte."""
+    d = request.get_json(silent=True) or {}
+    page, texte = str(d.get("page", "")), str(d.get("texte", "")).strip()
+    if not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", page) or not 40 <= len(texte) <= 60_000:
+        return jsonify(erreur="Page de campagne illisible."), 400
+    main = next((f for f in E.toutes() if not f.get("auto") and f["url"].endswith(page)), None)
+    F.AUTO.mkdir(parents=True, exist_ok=True)
+    E.ecrire_texte(F.AUTO / f"{main['id'] if main else 'page-' + page}.txt", texte)
+    if main:
+        preparer()
+    _dernier[0] = 0
+    return jsonify(ok=True, recherche=_actualiser())
+
+
+@app.get("/api/gains")
+def gains():
+    d = GA.lire()
+    if time.time() - max(d["quand"], _releve[0]) > 600:
+        _releve[0] = time.time()
+        threading.Thread(target=GA.relever, daemon=True).start()
+    return jsonify(etat=d["etat"], quand=d["quand"], erreur=d["erreur"])
+
+
+_releve = [0.0]
+
+
+@app.post("/api/reglages")
+def reglages():
+    auto = (request.get_json(silent=True) or {}).get("auto")
+    if not isinstance(auto, bool):
+        return jsonify(erreur="Réglage inconnu."), 400
+    CT.regler(auto)
+    if auto:                                    # ceux qui attendaient un OK
+        threading.Thread(target=CT.passer, daemon=True).start()
+    return jsonify(ok=True)
 
 
 def _actualiser() -> bool:
@@ -160,17 +202,21 @@ def etat():
         f = E.fiche(d["campagne"])
         for c in d["clips"]:
             clips.append({**{k: c.get(k) for k in ("jeton", "titre", "etat", "duree", "a_verifier",
-                                                   "textes", "legendes", "maj", "posts")},
+                                                   "textes", "legendes", "maj", "posts", "motif")},
                           "campagne": f["nom"] if f else d["campagne"], "url": f["url"] if f else None,
                           "source": d.get("titre_source"), "genere": d["genere"]})
     with _verrou:
         t = {**_travail, "attente": travaux.qsize()}
-    return jsonify(clips=clips, travail=t)
+    if t.pop("faits", 0) and not any(c["etat"] == "a_valider" for c in clips):
+        t.pop("resultat", None)                 # « 2 clips a valider » : ils ont deja leur reponse
+    return jsonify(clips=clips, travail=t, auto=CT.automatique())
 
 
 @app.get("/api/attente")
 def attente():
     """Lu en arriere-plan par l'appli, pour la notification."""
+    if CT.automatique():
+        return jsonify([])
     return jsonify([c["jeton"] for _, d in E.index() for c in d["clips"] if c["etat"] == "a_valider"])
 
 
@@ -320,6 +366,10 @@ def un_travail(campagne: str, url: str) -> None:
         n = len(d["clips"])
         fin = {"resultat": f"{n} clip{'s' if n > 1 else ''} à valider" if n else
                "Aucun moment ne respecte les règles de la campagne. Essaie une autre vidéo."}
+        fin["faits"] = n
+        if n and CT.automatique():
+            _dire(etape="Dernier contrôle des clips")
+            CT.passer(lambda t: print(t, flush=True))
         menage()
     except Exception as e:                      # noqa: BLE001 (le serveur doit survivre)
         print(f"{type(e).__name__} : {e}", flush=True)
@@ -357,6 +407,13 @@ def main() -> int:
     reprendre()
     threading.Thread(target=travailler, daemon=True).start()
     threading.Timer(60, preparer).start()
+
+    def releves():                              # le total de chaque jour : sans lui, pas de gain par semaine
+        while True:
+            if contentrewards.connecte():
+                GA.relever()
+            time.sleep(6 * 3600)
+    threading.Thread(target=releves, daemon=True).start()
     print(f"Appli prete sur http://{_ip()}:{PORT}", flush=True)
     app.run(host="0.0.0.0", port=PORT, threaded=True)
     return 0

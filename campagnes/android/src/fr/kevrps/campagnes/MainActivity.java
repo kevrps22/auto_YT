@@ -108,6 +108,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onActivityResult(int demande, int resultat, Intent d) {
+        super.onActivityResult(demande, resultat, d);
+        if (demande == 2 && resultat == RESULT_OK) vue.evaluateJavascript("rejointe()", null);
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         vue.onResume();
@@ -124,6 +130,10 @@ public class MainActivity extends Activity {
         @Override
         public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest q) {
             Uri u = q.getUrl();
+            if ("campagnes".equals(u.getScheme()) && "rejoindre".equals(u.getHost())) {
+                startActivityForResult(new Intent(MainActivity.this, Inscription.class).putExtra("id", u.getQueryParameter("id")), 2);
+                return true;
+            }
             if ("campagnes".equals(u.getScheme())) {
                 chercher("adresse".equals(u.getHost()) ? String.valueOf(u.getQueryParameter("v")) : null);
                 return true;

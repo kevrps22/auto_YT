@@ -108,7 +108,26 @@ class Conditions(unittest.TestCase):
         self.assertEqual(D.conditions(fiche_web(mini="37.50")), {})
 
 
+def donnees(**k):
+    """La page publique d'une campagne, telle que leur site l'ecrit."""
+    return f"<script>self.__next_f.push([1,{json.dumps(json.dumps(k, separators=(',', ':')))}])</script>"
+
+
 class Fiches(Base):
+    web = ""
+
+    def test_consignes_de_la_page_publique(self):
+        self.web = donnees(guidelines="Caption must mention @jeu", rules={"caption": {"mentions": ["@jeu"], "hashtags": ["#Jeu"]}},
+                           requirement={"faceOnCamera": True, "linkInBio": False})
+        t = D.regles_publiques(self.web)
+        self.assertTrue("must mention @jeu" in t and "#Jeu" in t and "visage" in t and "bio" not in t)
+        self.assertEqual(D.regles_publiques(donnees(guidelines="$55:props", rules=None, requirement=[1]) + "<p>x"), "")
+        f = self.preparer(rejointe("Clip the best moments!"))
+        self.assertEqual((f["plateformes"]["youtube"]["mentions"], f["hashtags"], self.appels), (["@jeu"], ["#Jeu"], 1))
+        self.web = None                             # Wi-Fi coupe : on garde ce qu'on savait
+        f = self.preparer(rejointe("Clip the best moments!"))
+        self.assertEqual((f["hashtags"], self.appels), (["#Jeu"], 0))
+
     def preparer(self, c, reponse=REPONSE, page=True):
         self.appels = 0
         def interroger(_):
@@ -116,7 +135,9 @@ class Fiches(Base):
             return reponse
         if page:
             D._garder({**D.lire(), "noms": {D._nom(c["name"]): ID + "1"}})
-        with mock.patch.object(CH, "interroger", interroger):
+        web = mock.Mock(text=self.web) if self.web is not None else None
+        with mock.patch.object(CH, "interroger", interroger), \
+                mock.patch.object(D.requests, "get", side_effect=None if web else D.requests.ConnectionError, return_value=web):
             D.preparer(mock.Mock(campagnes=lambda: [c]))
         return next((f for f in E.toutes() if f.get("auto")), None)
 
@@ -144,6 +165,12 @@ class Fiches(Base):
         (F.AUTO / f"{f['id']}.txt").write_text("Des regles sans aucun lien", encoding="utf-8")
         f = self.preparer(rejointe("Clip the best moments!"), vide)
         self.assertEqual((f["active"], f["a_coller"]), (True, False))           # reste le lien colle a la main
+
+    def test_regles_envoyees_par_l_appli(self):
+        F.AUTO.mkdir()
+        (F.AUTO / f"page-{ID}1.txt").write_text("Footage https://youtu.be/bon #Jeu", encoding="utf-8")
+        f = self.preparer(rejointe("Clip the best moments!"))
+        self.assertEqual((f["active"], f["a_coller"], f["videos"]), (True, False, ["https://youtu.be/bon"]))
 
     def test_regles_collees_pour_une_fiche_a_la_main(self):
         F.AUTO.mkdir()

@@ -1,0 +1,27 @@
+{
+ "id": "pokemon-clipping-v80jr",
+ "nom": "Pokemon Clipping !",
+ "url": "https://contentrewards.com/c/campaigns/079cf4a5-9629-4a7a-b4e8-ca33d5b40258",
+ "active": false,
+ "note": "elle exige un compte 100 % Pokemon, un lien dans la bio et un age minimum de 25 ans",
+ "langue": "anglais",
+ "sources_autorisees": [
+  "drive.google.com"
+ ],
+ "consignes": [
+  "Extraits de ventes de cartes Pokemon non gradees."
+ ],
+ "duree": [
+  12,
+  40
+ ],
+ "divulgation": {
+  "ecran": "Publicité",
+  "legende": "#ad"
+ },
+ "plateformes": {
+  "youtube": {},
+  "instagram": {}
+ },
+ "budget_min_restant": 300
+}
