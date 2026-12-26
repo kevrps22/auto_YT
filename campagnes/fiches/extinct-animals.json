@@ -1,0 +1,28 @@
+{
+ "id": "extinct-animals",
+ "nom": "Bringing Extinct Animals Back to Life",
+ "url": "https://contentrewards.com/c/campaigns/edf90ec0-6bcc-41ba-b97a-3d61fd421467",
+ "active": false,
+ "note": "elle exige un compte deja consacre au sujet, avec au moins 1 000 abonnes, et 40 % d'audience USA et Tier 1",
+ "langue": "anglais",
+ "sources_autorisees": [
+  "youtube.com",
+  "youtu.be"
+ ],
+ "consignes": [
+  "Extraits d'interviews de scientifiques sur la desextinction."
+ ],
+ "duree": [
+  20,
+  60
+ ],
+ "divulgation": {
+  "ecran": "Publicité",
+  "legende": "#ad"
+ },
+ "plateformes": {
+  "youtube": {},
+  "instagram": {}
+ },
+ "budget_min_restant": 300
+}

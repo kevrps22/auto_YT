@@ -50,6 +50,8 @@ Interdits :
 Refuse le clip SEULEMENT si tu constates un vrai probleme : un nom, un score ou un fait affiche ou
 dans le titre que l'image ou le son contredit, un nom affiche sur une autre personne, un interdit enfreint,
 un texte illisible ou coupe, une image noire ou figee, une langue autre que : {f['langue']}.
+Ne te fie jamais a ta memoire pour dire qui joue dans quelle equipe, ni pour un resultat ou une date : tes
+connaissances datent et les joueurs changent d'equipe. Seuls l'image et le son de CE clip font foi.
 Une simple question de gout, ou un detail que la video ne permet pas de verifier, ne suffit pas.
 Reponds UNIQUEMENT par : {{"ok": true ou false, "raison": "si false : le probleme precis, en francais, 150 caracteres maximum"}}"""
 
