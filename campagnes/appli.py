@@ -155,7 +155,7 @@ def rejointe():
 @app.get("/api/gains")
 def gains():
     d = GA.lire()
-    if time.time() - max(d["quand"], _releve[0]) > 600:
+    if time.time() - d["quand"] > 3600 and time.time() - _releve[0] > 600:
         _releve[0] = time.time()
         threading.Thread(target=GA.relever, daemon=True).start()
     return jsonify(etat=d["etat"], quand=d["quand"], erreur=d["erreur"])

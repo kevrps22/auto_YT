@@ -134,17 +134,36 @@ class Publier(Base):
 
     def test_reprise_apres_coupure(self):
         self.clip(etat="publication", posts={"youtube": {"url": "https://youtube/aaa", "quand": time.time() - 600, "cle": "k", "soumis": False}})
-        with mock.patch.object(Q.I, "en_ligne", lambda t: None):
+        with mock.patch.object(Q.I, "en_ligne", lambda *_: None):
             Q.reprendre()
         self.assertEqual((self.postes, self.session.appels), ([], [("cmp_1", "https://youtube/aaa", "k")]))
         self.assertEqual(self.lire()["etat"], "soumis")
 
     def test_coupure_avant_tout_envoi(self):
         self.clip(etat="publication", posts={})
-        with mock.patch.object(Q.I, "en_ligne", lambda t: None), mock.patch.object(Q, "_yt", lambda: None), \
-                mock.patch.object(Q, "_yt_en_ligne", lambda yt, t: None):
+        with mock.patch.object(Q.I, "en_ligne", lambda *_: None), mock.patch.object(Q, "_yt", lambda: None), \
+                mock.patch.object(Q, "_yt_en_ligne", lambda *_: None):
             Q.reprendre()
         self.assertEqual(self.lire()["etat"], "accepte")
+
+
+    def test_meme_titre_qu_un_ancien_post(self):
+        """Le 28/12 : l'ancien post du meme titre a ete pris pour le nouveau, et rien n'est parti."""
+        yt, i = mock.MagicMock(), {"snippet": {"title": "#ad Tir #Shorts", "publishedAt": "2026-12-27T10:31:00Z", "resourceId": {"videoId": "v"}}}
+        yt.playlistItems.return_value.list.return_value.execute.return_value = {"items": [i]}
+        self.assertIsNone(Q._yt_en_ligne(yt, "#ad Tir #Shorts", Q._depuis({"genere": "2026-12-28 09:21"})))
+        self.assertEqual(Q._yt_en_ligne(yt, "#ad Tir #Shorts", Q._depuis({"genere": "2026-12-27 10:07"}))["url"], "https://youtu.be/v")
+        self.assertEqual(Q._depuis({"genere": ""}), 0)
+        d = {"data": [{"id": "1", "caption": "#ad Tir", "timestamp": "2026-12-27T10:31:00+0000"}]}
+        with mock.patch.multiple(Q.I, _appel=lambda *a, **k: d, jeton=lambda: "j"):
+            self.assertIsNone(Q.I.en_ligne("#ad Tir", Q._depuis({"genere": "2026-12-28 09:21"})))
+            self.assertTrue(Q.I.en_ligne("#ad Tir"))
+
+    def test_un_trou_de_wifi_ne_coute_pas_le_creneau(self):
+        self.clip()
+        with mock.patch.object(Q, "_pret", side_effect=[Q.requests.ConnectionError(), ("cmp_1", None)]), mock.patch.object(Q.time, "sleep"):
+            Q.publier()
+        self.assertEqual(self.lire()["etat"], "soumis")
 
 
 class Soumettre(Base):
@@ -263,6 +282,9 @@ class Connexion(unittest.TestCase):
                 if url.endswith("/token"):
                     return self.reponse(200, {"access_token": "a", "refresh_token": "r2", "expires_in": 600})
                 return self.reponse(200, {"result": {"structuredContent": {"data": [CMP], "has_more": False}}})
+            for c in (mock.patch.object(CR, "_renouveler", lambda d: post(CR.AUTH + "/token")),):
+                c.start()
+                self.addCleanup(c.stop)
             with mock.patch.object(CR.requests, "post", post):
                 s = CR.Session()
                 self.assertEqual(s.campagnes(), [CMP])
@@ -283,8 +305,23 @@ class Connexion(unittest.TestCase):
                 self.assertEqual(CR.Session().campagnes(), [CMP])
             self.assertEqual(sum(u.endswith("/token") for u, _ in envois), 2)
             CR._garder({"client": "c", "renouvellement": "r1"})
-            with mock.patch.object(CR.requests, "post", lambda u, **k: self.reponse(400, {"error": "invalid_grant"})):
+            self.assertTrue(CR.connecte())
+            with mock.patch.object(CR, "_renouveler", lambda d: self.reponse(400, {"error": "invalid_grant"})):
                 self.assertRaises(CR.Deconnecte, CR.Session().campagnes)
+            self.assertFalse(CR.connecte())                             # l'appli peut le dire
+
+    def test_wifi_instable(self):
+        """Le jeton ne part que si le reseau tient, et une reponse perdue est redemandee aussitot."""
+        coupe, ok, d = CR.requests.ConnectionError(), mock.Mock(ok=True), {"renouvellement": "r", "client": "c"}
+        for lectures, envois, nb in (([ok, ok], [ok], 1), ([coupe, ok, coupe, ok, ok], [coupe, ok], 2), ([coupe] * 12, [], 0), ([ok, ok], [coupe] * 4, 4)):
+            with mock.patch.object(CR.requests, "Session") as S, mock.patch.object(CR.time, "sleep"):
+                s = S.return_value.__enter__.return_value
+                s.get.side_effect, s.post.side_effect = lectures, envois
+                if envois and envois[-1] is ok:
+                    self.assertIs(CR._renouveler(d), ok)
+                else:
+                    self.assertRaises(CR.requests.ConnectionError, CR._renouveler, d)
+                self.assertEqual(s.post.call_count, nb)
 
 
 class Titres(unittest.TestCase):

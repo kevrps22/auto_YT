@@ -32,6 +32,7 @@ import fiche as F
 RACINE = Path(__file__).resolve().parent.parent
 ACCES = RACINE / "contentrewards.json"
 AUTH = "https://id.contentrewards.com/oauth2"
+ESSAI = "https://id.contentrewards.com/.well-known/oauth-authorization-server"     # leger, sans effet
 MCP = "https://mcp.contentrewards.com/mcp"
 VERSION = "2025-06-18"
 ECRITURE = "my_submissions:write"
@@ -55,7 +56,11 @@ class Perime(Refus):
 
 
 def connecte() -> bool:
-    return ACCES.exists()
+    """Faux aussi quand leur site a coupe l'acces : l'appli le dit, au lieu de laisser croire que tout va bien."""
+    try:
+        return not json.loads(ACCES.read_text(encoding="utf-8")).get("coupe")
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def _garder(d: dict) -> None:
@@ -75,6 +80,35 @@ def _erreur(r: requests.Response) -> Refus:
     return Refus(code, d.get("detail") or d.get("error_description") or f"erreur {r.status_code}")
 
 
+def _renouveler(d: dict) -> requests.Response:
+    """Un nouvel acces. Le jeton ne sert qu'une fois : si la reponse se perd dans le Wi-Fi, le
+    reutiliser coupe la connexion, sauf dans les quelques secondes qui suivent. Donc on attend
+    que le reseau tienne, puis on insiste tout de suite, jamais plus tard."""
+    with requests.Session() as s:
+        suite = 0
+        for _ in range(12):
+            debut = time.time()
+            try:
+                s.get(ESSAI, timeout=(4, 4))
+                suite = suite + 1 if time.time() - debut < 2.5 else 0
+            except requests.RequestException:
+                suite = 0
+            if suite == 2:
+                break
+            if not suite:
+                time.sleep(3)
+        else:
+            raise requests.ConnectionError("Wi-Fi trop instable pour renouveler la connexion sans la perdre")
+        for reste in (3, 2, 1, 0):
+            try:
+                return s.post(f"{AUTH}/token", timeout=(3, 4), data={
+                    "grant_type": "refresh_token", "refresh_token": d["renouvellement"], "client_id": d["client"],
+                    "resource": MCP})
+            except requests.RequestException:
+                if not reste:
+                    raise
+
+
 class Session:
     def __init__(self):
         self.jeton, self.expire, self.num = "", 0.0, 0
@@ -90,10 +124,10 @@ class Session:
             if d.get("acces") and time.time() < d.get("expire", 0):     # l'appli et le soir se le partagent
                 self.jeton, self.expire = d["acces"], d["expire"]
                 return self.jeton
-            r = requests.post(f"{AUTH}/token", timeout=40, data={
-                "grant_type": "refresh_token", "refresh_token": d["renouvellement"], "client_id": d["client"],
-                "resource": MCP})
+            r = _renouveler(d)
             if r.status_code in (400, 401):
+                if _erreur(r).code in ("invalid_grant", "invalid_client"):
+                    _garder({**d, "coupe": True})
                 raise Deconnecte(f"connexion Content Rewards expiree ({_erreur(r)})")
             if not r.ok:
                 raise _erreur(r)

@@ -50,7 +50,7 @@ def clips(*etats: str) -> list[tuple[dict, dict]]:
     for p, d in E.index():
         for c in d["clips"]:
             if c["etat"] in etats and d["campagne"] in actives and (p.parent / c["fichier"]).exists():
-                out.append((actives[d["campagne"]], {**c, "chemin": p.parent / c["fichier"]}))
+                out.append((actives[d["campagne"]], {**c, "chemin": p.parent / c["fichier"], "genere": d.get("genere")}))
     return sorted(out, key=lambda x: -(x[1].get("score") or 0))
 
 
@@ -302,21 +302,31 @@ def _yt():
         raise RuntimeError(str(e)) from None
 
 
-def _yt_en_ligne(yt, titre: str) -> dict | None:
+def _depuis(clip: dict) -> float:
+    """Un post plus ancien que le clip est celui d'un AUTRE clip au meme titre : le 28/12, le
+    programme a cru avoir deja publie, et rien n'est parti."""
+    try:
+        return datetime.strptime(clip.get("genere") or "", "%Y-%m-%d %H:%M").timestamp()
+    except ValueError:
+        return 0
+
+
+def _yt_en_ligne(yt, titre: str, depuis: float = 0) -> dict | None:
     ch = yt.channels().list(part="contentDetails", mine=True).execute()["items"][0]
     it = yt.playlistItems().list(part="snippet", maxResults=10, playlistId=ch["contentDetails"]
                                  ["relatedPlaylists"]["uploads"]).execute()["items"]
     for i in it:
         if S._nu(i["snippet"]["title"]) == S._nu(titre):
             quand = datetime.fromisoformat(i["snippet"]["publishedAt"].replace("Z", "+00:00")).timestamp()
-            return {"url": f"https://youtu.be/{i['snippet']['resourceId']['videoId']}", "quand": quand}
+            if quand >= depuis:
+                return {"url": f"https://youtu.be/{i['snippet']['resourceId']['videoId']}", "quand": quand}
     return None
 
 
 def poster_youtube(f: dict, clip: dict) -> dict:
     from googleapiclient.http import MediaFileUpload
     yt, titre = _yt(), titre_youtube(clip, f)
-    deja = _yt_en_ligne(yt, titre)
+    deja = _yt_en_ligne(yt, titre, _depuis(clip))
     if deja:
         return deja
     corps = {"snippet": {"title": titre, "description": clip["legendes"]["youtube"][:4900],
@@ -334,14 +344,14 @@ def poster_youtube(f: dict, clip: dict) -> dict:
             if essai == 3:
                 raise
             time.sleep(20 * essai)
-            deja = _yt_en_ligne(yt, titre)          # parti malgre l'erreur : pas de doublon
+            deja = _yt_en_ligne(yt, titre, _depuis(clip))          # parti malgre l'erreur : pas de doublon
             if deja:
                 return deja
 
 
 def poster_instagram(f: dict, clip: dict) -> dict:
     legende = clip["legendes"]["instagram"]
-    deja = I.en_ligne(legende)
+    deja = I.en_ligne(legende, _depuis(clip))
     if deja:
         return deja
     # Instagram va chercher la video a une adresse publique : une release GitHub,
@@ -402,8 +412,8 @@ def reprendre() -> None:
     for f, clip in clips("publication"):
         trace(f"reprise apres une coupure : {clip['titre'][:50]}")
         posts = clip.get("posts") or {}
-        chercher = {"youtube": lambda: _yt_en_ligne(_yt(), titre_youtube(clip, f)),
-                    "instagram": lambda: I.en_ligne(clip["legendes"]["instagram"])}
+        chercher = {"youtube": lambda: _yt_en_ligne(_yt(), titre_youtube(clip, f), _depuis(clip)),
+                    "instagram": lambda: I.en_ligne(clip["legendes"]["instagram"], _depuis(clip))}
         try:
             for p in plateformes(f):
                 trouve = None if p in posts else chercher[p]()
@@ -461,10 +471,15 @@ def publier(simuler: bool = False) -> None:
     session, vus = CR.Session(), {}
     for f, clip in prets:
         if f["id"] not in vus:
-            try:
-                vus[f["id"]] = _pret(f, session)
-            except (CR.Deconnecte, CR.Refus, requests.RequestException) as e:
-                vus[f["id"]] = None, str(e)[:160]
+            for reste in range(0 if simuler else 14, -1, -1):
+                try:
+                    vus[f["id"]] = _pret(f, session)
+                except (CR.Deconnecte, CR.Refus, requests.RequestException) as e:
+                    vus[f["id"]] = None, str(e)[:160]
+                    if reste and isinstance(e, requests.RequestException):
+                        time.sleep(60)          # un trou de Wi-Fi ne doit pas couter le creneau
+                        continue
+                break
             if vus[f["id"]][1]:
                 trace(f"PAS PUBLIE pour {f['nom']} : {vus[f['id']][1]}")
         campagne = vus[f["id"]][0]

@@ -64,6 +64,31 @@ class Relecture(Base):
             self.assertFalse(v.exists())
 
 
+    def test_deja_fait(self):
+        (E.DOSSIER / "nba-france").mkdir()
+        E.ecrire(E.DOSSIER / "nba-france" / "y.json", {"campagne": "nba-france", "clips": [{**CLIP, "titre": "TIR !", "jeton": "vieux", "etat": "soumis"}]})
+        self.assertEqual(self.passer((True, ""))[::2], ("refuse", False))
+
+    def test_nom_conteste(self):
+        c = {"titre": "Wembanyama éteint Sexton !", "textes": ["Ja Morant s'envole"]}
+        x = lambda nom, origine="voix", action=True: {"nom": nom, "origine": origine, "action": action}
+        for contestes, releve, attendu in ((["Collin Sexton"], [x("Sexton")], True), (["Ja Morant"], [x("MORANT", "maillot")], True),
+                                           (["Sexton"], [x("Max Christie")], False), (["Sexton"], [x("Sexton", "montage")], False),
+                                           (["Wembanyama"], [x("Wembanyama", action=False), x("Lively")], False),
+                                           (["Sexton", "Morant"], [x("Sexton")], False), (["Curry"], [x("Curry")], False), (["Sexton"], "?", False)):
+            self.assertIs(CT._noms_confirmes(c, contestes, releve), attendu, (contestes, releve))
+
+    def test_refus_pour_un_nom(self):
+        v, client, f = Path(self.tmp.name) / "l.mp4", mock.Mock(), E.fiche("nba-france")
+        client.files.upload.return_value.state.name = "ACTIVE"
+        c, releve = {**CLIP, "titre": "Morant s'envole"}, [{"nom": "Ja Morant", "origine": "voix", "action": True}]
+        for autre, attendu in ((False, (True, "")), (True, (False, "faux")), (None, (False, "faux"))):
+            v.write_bytes(b"x")
+            r = {"ok": False, "noms_contestes": ["Ja Morant"], "autre_probleme": autre, "raison": "faux"}
+            with mock.patch.multiple(CT.CH, _client=lambda _: client, alleger=lambda _: v, _generer=mock.Mock(side_effect=[r, releve])):
+                self.assertEqual(CT.relire(f, v, c), attendu)
+
+
 def paie(n, statut, jour, envoi="s1"):
     return {"amount": {"value": n}, "status": statut, "created_at": f"{jour}T10:00:00Z", "submission": envoi}
 

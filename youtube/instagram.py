@@ -128,7 +128,7 @@ def lien_public(vid: str, nom: str) -> str:
 
 def envoyer_reel(video_url: str, texte: str, partenariat: bool = False) -> dict:
     """Publie un Reel depuis une adresse publique : {"id", "url", "quand"}."""
-    tok = jeton()
+    tok, debut = jeton(), time.time() - 120
     ig = compte(tok)["user_id"]
     corps = {"media_type": "REELS", "video_url": video_url, "caption": texte,
              "share_to_feed": "true", "access_token": tok}
@@ -145,7 +145,7 @@ def envoyer_reel(video_url: str, texte: str, partenariat: bool = False) -> dict:
         pub = _appel("POST", f"/{ig}/media_publish", data={"creation_id": c["id"], "access_token": tok})
     except (RuntimeError, requests.RequestException):
         time.sleep(15)
-        deja = en_ligne(texte)                  # parti malgre l'erreur ?
+        deja = en_ligne(texte, debut)           # parti malgre l'erreur ?
         if deja:
             return deja
         raise
@@ -161,15 +161,16 @@ def envoyer_reel(video_url: str, texte: str, partenariat: bool = False) -> dict:
     return {"id": pub["id"], "url": lien, "quand": quand}
 
 
-def en_ligne(texte: str) -> dict | None:
-    """Le Reel recent qui porte cette legende, s'il existe."""
+def en_ligne(texte: str, depuis: float = 0) -> dict | None:
+    """Le Reel recent qui porte cette legende, s'il existe. `depuis` : ignorer les plus anciens."""
     d = _appel("GET", "/me/media", params={"fields": "id,caption,permalink,timestamp", "limit": 10,
                                            "access_token": jeton()})
     debut = texte.split("\n")[0].strip()
     for m in d.get("data", []):
         if (m.get("caption") or "").split("\n")[0].strip() == debut:
             quand = datetime.fromisoformat(m["timestamp"].replace("+0000", "+00:00")).timestamp()
-            return {"id": m["id"], "url": m.get("permalink", ""), "quand": quand}
+            if quand >= depuis:
+                return {"id": m["id"], "url": m.get("permalink", ""), "quand": quand}
     return None
 
 
