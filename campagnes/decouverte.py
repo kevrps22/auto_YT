@@ -420,15 +420,17 @@ def preparer(session: CR.Session) -> int:
     return len(miennes)
 
 
-def actualiser(trace=print, vieux: float = 0) -> None:
-    """Tout remettre a jour. `vieux` : garder les propositions plus jeunes que ca (secondes)."""
+def actualiser(trace=print, vieux: float = 0, doux: bool = False) -> None:
+    """Tout remettre a jour. `vieux` : garder les propositions plus jeunes que ca (secondes).
+    `doux` : ouvrir un onglet ne justifie pas de renouveler l'acces, sauf toutes les 3 heures."""
     with _seul:
         if time.time() - lire()["quand"] > vieux:
             try:
                 trace(f"campagnes a rejoindre : {len(chercher())} proposee(s) dans l'appli")
             except Exception as e:              # noqa: BLE001 (leur page peut changer : les posts continuent)
                 trace(f"recherche de campagnes impossible ({str(e)[:120]})")
-        if CR.connecte():
+        if CR.connecte() and (not doux or CR.frais() or time.time() - lire().get("relu", 0) > 3 * 3600):
+            _garder({**lire(), "relu": time.time()})
             try:
                 trace(f"campagnes rejointes : {preparer(CR.Session())}, dont {len(E.fiches())} utilisable(s)")
             except Exception as e:              # noqa: BLE001

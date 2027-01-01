@@ -111,7 +111,7 @@ def campagnes():
 @app.get("/api/decouverte")
 def decouverte():
     """Les campagnes a rejoindre. Ouvrir l'onglet suffit a reperer celles qui viennent de l'etre."""
-    return jsonify(recherche=_actualiser(), propositions=D.propositions(), quand=D.lire()["quand"])
+    return jsonify(recherche=_actualiser(doux=True), propositions=D.propositions(), quand=D.lire()["quand"])
 
 
 _dernier = [0.0]
@@ -155,7 +155,7 @@ def rejointe():
 @app.get("/api/gains")
 def gains():
     d = GA.lire()
-    if time.time() - d["quand"] > 3600 and time.time() - _releve[0] > 600:
+    if (GA.utile() or not (d["etat"] or d["erreur"])) and time.time() - _releve[0] > 600:
         _releve[0] = time.time()
         threading.Thread(target=GA.relever, daemon=True).start()
     return jsonify(etat=d["etat"], quand=d["quand"], erreur=d["erreur"])
@@ -175,7 +175,7 @@ def reglages():
     return jsonify(ok=True)
 
 
-def _actualiser() -> bool:
+def _actualiser(doux: bool = False) -> bool:
     """Vrai pendant la recherche. Au plus une par minute, sans bloquer l'appli."""
     with _verrou:
         if _actif.is_set() or time.time() - _dernier[0] < 60:
@@ -185,7 +185,7 @@ def _actualiser() -> bool:
 
     def tache():
         try:
-            D.actualiser(lambda t: print(t, flush=True), vieux=12 * 3600)
+            D.actualiser(lambda t: print(t, flush=True), vieux=12 * 3600, doux=doux)
             preparer()                          # une campagne vient peut-etre d'etre rejointe
         except Exception as e:                  # noqa: BLE001 (le serveur doit survivre)
             print(f"{type(e).__name__} : {e}", flush=True)
@@ -410,9 +410,9 @@ def main() -> int:
 
     def releves():                              # le total de chaque jour : sans lui, pas de gain par semaine
         while True:
-            if contentrewards.connecte():
+            if GA.utile():                      # le plus souvent juste apres un post, avec le meme acces
                 GA.relever()
-            time.sleep(6 * 3600)
+            time.sleep(180)
     threading.Thread(target=releves, daemon=True).start()
     print(f"Appli prete sur http://{_ip()}:{PORT}", flush=True)
     app.run(host="0.0.0.0", port=PORT, threaded=True)

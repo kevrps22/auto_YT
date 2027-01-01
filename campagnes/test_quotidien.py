@@ -311,9 +311,9 @@ class Connexion(unittest.TestCase):
             self.assertFalse(CR.connecte())                             # l'appli peut le dire
 
     def test_wifi_instable(self):
-        """Le jeton ne part que si le reseau tient, et une reponse perdue est redemandee aussitot."""
+        """Le jeton ne part que si le reseau tient, une seule fois, et on attend la reponse longtemps."""
         coupe, ok, d = CR.requests.ConnectionError(), mock.Mock(ok=True), {"renouvellement": "r", "client": "c"}
-        for lectures, envois, nb in (([ok, ok], [ok], 1), ([coupe, ok, coupe, ok, ok], [coupe, ok], 2), ([coupe] * 12, [], 0), ([ok, ok], [coupe] * 4, 4)):
+        for lectures, envois, nb in (([ok, ok], [ok], 1), ([coupe, ok, coupe, ok, ok], [ok], 1), ([coupe] * 12, [], 0), ([ok, ok], [coupe], 1)):
             with mock.patch.object(CR.requests, "Session") as S, mock.patch.object(CR.time, "sleep"):
                 s = S.return_value.__enter__.return_value
                 s.get.side_effect, s.post.side_effect = lectures, envois
@@ -322,6 +322,15 @@ class Connexion(unittest.TestCase):
                 else:
                     self.assertRaises(CR.requests.ConnectionError, CR._renouveler, d)
                 self.assertEqual(s.post.call_count, nb)
+                if nb:
+                    self.assertGreaterEqual(s.post.call_args.kwargs["timeout"][1], 120)
+
+    def test_acces_frais(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(CR, "ACCES", Path(t) / "contentrewards.json"):
+            self.assertFalse(CR.frais())
+            for reste, attendu in ((300, True), (30, False)):
+                CR._garder({"acces": "a", "expire": time.time() + reste})
+                self.assertIs(CR.frais(), attendu)
 
 
 class Titres(unittest.TestCase):

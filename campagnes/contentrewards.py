@@ -63,6 +63,16 @@ def connecte() -> bool:
         return False
 
 
+def frais() -> bool:
+    """Un acces est-il encore valable ? Chaque renouvellement est un risque : ce qui n'est pas
+    urgent (gains, liste des campagnes) attend d'en trouver un."""
+    try:
+        d = json.loads(ACCES.read_text(encoding="utf-8"))
+        return bool(d.get("acces")) and time.time() < d.get("expire", 0) - 60
+    except (OSError, ValueError, AttributeError, TypeError):
+        return False
+
+
 def _garder(d: dict) -> None:
     tmp = ACCES.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -81,9 +91,10 @@ def _erreur(r: requests.Response) -> Refus:
 
 
 def _renouveler(d: dict) -> requests.Response:
-    """Un nouvel acces. Le jeton ne sert qu'une fois : si la reponse se perd dans le Wi-Fi, le
-    reutiliser coupe la connexion, sauf dans les quelques secondes qui suivent. Donc on attend
-    que le reseau tienne, puis on insiste tout de suite, jamais plus tard."""
+    """Un nouvel acces. Le jeton ne sert qu'une fois : le renvoyer plus de quelques secondes apres
+    coupe la connexion. Donc on attend que le reseau tienne, puis on laisse a la reponse tout le
+    temps d'arriver : sur un mauvais Wi-Fi elle est en retard, pas perdue. Le 30/12, abandonner
+    apres 4 secondes pour redemander a coupe l'acces."""
     with requests.Session() as s:
         suite = 0
         for _ in range(12):
@@ -99,14 +110,9 @@ def _renouveler(d: dict) -> requests.Response:
                 time.sleep(3)
         else:
             raise requests.ConnectionError("Wi-Fi trop instable pour renouveler la connexion sans la perdre")
-        for reste in (3, 2, 1, 0):
-            try:
-                return s.post(f"{AUTH}/token", timeout=(3, 4), data={
-                    "grant_type": "refresh_token", "refresh_token": d["renouvellement"], "client_id": d["client"],
-                    "resource": MCP})
-            except requests.RequestException:
-                if not reste:
-                    raise
+        return s.post(f"{AUTH}/token", timeout=(10, 180), data={
+            "grant_type": "refresh_token", "refresh_token": d["renouvellement"], "client_id": d["client"],
+            "resource": MCP})
 
 
 class Session:

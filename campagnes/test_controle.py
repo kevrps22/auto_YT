@@ -1,6 +1,7 @@
 """python campagnes/test_controle.py   (relecture, gains, documents : rien ne sort)"""
 import sys
 import tempfile
+import time
 import unittest
 from datetime import date
 from pathlib import Path
@@ -105,6 +106,12 @@ class Gains(Base):
         self.assertEqual((g["posts"][0]["gain"], g["posts"][0]["campagne"], g["acceptes"]), (300, "NBA", 1))
         g = self.calculer({"2026-11-20": 100, "2026-12-17": 650, "2026-12-24": 990})       # les releves priment
         self.assertEqual((g["semaine"], g["mois"]), (350, 900))
+
+    def test_sans_renouveler_expres(self):
+        for heures, frais, attendu in ((.5, True, False), (2, False, False), (2, True, True), (21, False, True)):
+            E.ecrire(GA._fichier(), {**GA.VIDE, "quand": time.time() - heures * 3600})
+            with mock.patch.object(GA.CR, "frais", lambda: frais), mock.patch.object(GA.CR, "connecte", lambda: True):
+                self.assertIs(GA.utile(), attendu)
 
     def test_panne_garde_les_chiffres(self):
         E.ecrire(GA._fichier(), {"quand": 5, "jours": {"2026-12-01": 7}, "etat": {"total": 7}})

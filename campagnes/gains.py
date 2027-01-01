@@ -54,6 +54,12 @@ def calculer(versements: list[dict], envois: list[dict], solde: dict, noms: dict
                        "gain": par_envoi.get(e["id"], 0)} for e in envois[:30]]}
 
 
+def utile() -> bool:
+    """Pas plus d'une fois par heure, et sans renouveler l'acces expres, sauf apres 20 h sans chiffres."""
+    age = time.time() - lire()["quand"]
+    return CR.connecte() and (age > 20 * 3600 or (age > 3600 and CR.frais()))
+
+
 def relever() -> None:
     """Interroge leur site. Une panne garde les derniers chiffres."""
     with _seul:
