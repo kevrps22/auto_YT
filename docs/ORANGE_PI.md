@@ -5,10 +5,10 @@ bloque les serveurs de centre de données) et **publier depuis la maison** (les
 envois faits depuis GitHub avaient fait brider la chaîne). Tout le reste —
 transcription, choix des moments, rendu des clips — part sur GitHub Actions.
 
-> **Depuis le 24/12/2026**, les posts quotidiens sont faits pour les campagnes Content
-> Rewards : voir `campagnes/README.md`. Mêmes commandes et mêmes minuteries, mais les
-> clips sont créés sur le Pi, et ni GitHub Actions ni `sources.txt` ne servent plus.
-> Ce qui suit décrit l'installation d'origine.
+> **Depuis le 01/01/2027**, chaque créneau va d'abord aux campagnes Content Rewards
+> (`campagnes/README.md`, clips créés sur le Pi). Si aucune n'est ouverte, il va à
+> Thinkerview (`youtube/entretiens.py`, GitHub Actions et `sources.txt`, ci-dessous).
+> Mêmes commandes et mêmes minuteries.
 
 ```
 09 h   soir.py --approvisionner    s'il reste ≤ 1 clip : nouvelle source → GitHub rend → récupère

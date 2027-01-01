@@ -229,7 +229,7 @@ function dessiner(s, vieux) {
     el('h2', {}, 'Le Pi'),
     el('div', { class: 'carte pile' },
       el('div', { class: 'ligne' }, el('strong', {}, retard < 150 ? 'En ligne' : 'Silencieux'), el('span', { class: 'badge ' + (retard < 150 ? 'vert' : 'ambre') }, ilYa(s.maj))),
-      el('p', { class: 'doux' }, [`${(pi.stock || []).length} clip${(pi.stock || []).length > 1 ? 's' : ''} prêt${(pi.stock || []).length > 1 ? 's' : ''}`, `${pi.sources_restantes ?? '?'} match${pi.sources_restantes > 1 ? 's' : ''} restant${pi.sources_restantes > 1 ? 's' : ''}`,
+      el('p', { class: 'doux' }, [`${(pi.stock || []).length} clip${(pi.stock || []).length > 1 ? 's' : ''} prêt${(pi.stock || []).length > 1 ? 's' : ''}`, pi.sources_restantes != null && `${pi.sources_restantes} vidéo${pi.sources_restantes > 1 ? 's' : ''} à découper`,
         pi.temperature && Math.round(pi.temperature) + ' °C', pi.disque_libre_go != null && String(pi.disque_libre_go).replace('.', ',') + ' Go libres'].filter(Boolean).join(' · ')),
       !(pi.stock || []).length ? el('p', { class: 'note', style: 'margin:0' }, pi.a_valider ? `${pi.a_valider} clip${pi.a_valider > 1 ? 's attendent' : ' attend'} ton OK : rien ne part avant.` : 'Aucun clip prêt : rien ne sera publié pour le moment.') : null),
   ].filter(Boolean));

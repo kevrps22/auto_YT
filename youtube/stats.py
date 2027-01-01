@@ -348,8 +348,14 @@ def sources_par_clip() -> dict[str, dict]:
 
 
 def etat_pi() -> dict:
+    # ce qui va vraiment partir : les clips de campagne si l'une est ouverte, puis Thinkerview
+    campagne = Q.ouverte()
     stock = [{"titre": c["titre"], "score": c.get("score", 0), "source": f["nom"]}
-             for f, c in Q.clips("accepte")]
+             for f, c in Q.clips("accepte")] if campagne else []
+    stock += [{"titre": c.get("titre", ""), "score": sc, "source": C.invite(idx.get("titre", "")) or vid}
+              for sc, vid, _, c, idx in S.stock()]
+    # Thinkerview : apres la liste choisie, tout le catalogue libre. Le compte n'aurait pas de sens.
+    restantes = Q.sources_restantes() if campagne else None
     # prochains creneaux : les deux heures fixes, en sautant ce qui est deja passe
     maintenant, prochaines = datetime.now(), []
     for j in range(3):
@@ -366,7 +372,7 @@ def etat_pi() -> dict:
     disque = shutil.disk_usage(C.MEDIA if C.MEDIA.exists() else RACINE)
     journal = S.LOG.read_text(encoding="utf-8").splitlines()[-15:] if S.LOG.exists() else []
     return {"stock": stock, "prochaines": prochaines,
-            "a_valider": len(Q.clips("a_valider")), "sources_restantes": Q.sources_restantes(), "format": P.format_publie(),
+            "a_valider": len(Q.clips("a_valider")), "sources_restantes": restantes, "campagne_ouverte": campagne, "format": P.format_publie(),
             "par_jour": P.par_jour(), "temperature": temp,
             "disque_libre_go": round(disque.free / 1e9, 1),
             "disque_total_go": round(disque.total / 1e9, 1), "journal": journal}

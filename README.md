@@ -1,7 +1,8 @@
 # Clipper — des Shorts à partir d'entretiens libres
 
-> **Depuis le 24/12/2026**, les posts quotidiens sont consacrés aux campagnes Content Rewards :
-> voir [campagnes/README.md](campagnes/README.md). La chaîne décrite ici reste utilisable à la main.
+> **Deux posts par jour.** Si une campagne Content Rewards est ouverte, le Pi poste pour elle
+> (voir [campagnes/README.md](campagnes/README.md)) ; sinon, il poste un extrait de Thinkerview,
+> comme décrit ici. La bascule est automatique, à chaque créneau.
 
 Découpe une vidéo longue sous licence Creative Commons en extraits verticaux, puis
 remonte chaque extrait en vidéo explicative : **la voix de l'invité est conservée,

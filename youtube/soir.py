@@ -1,4 +1,5 @@
-"""Le pilote de l'Orange Pi : les posts quotidiens, pour les campagnes Content Rewards.
+"""Le pilote de l'Orange Pi : deux posts par jour. Campagne ouverte : un clip de campagne ;
+sinon, un extrait de Thinkerview.
 
     python youtube/soir.py --approvisionner     (matin)        fait creer des clips s'il en manque
     python youtube/soir.py --publier            (12 h et 19 h) publie le meilleur clip accepte, et le soumet
@@ -7,9 +8,8 @@
     python youtube/soir.py --menage            supprime sources et clips devenus inutiles
     ... --simuler                               fait tout sauf les creations et les envois
 
-Le travail est dans campagnes/quotidien.py ; ici, le journal, les verrous, le reseau
-et le menage. Les extraits de Thinkerview ont ete arretes le 24/12/2026 (l'ancien
-pilote est dans l'historique Git, commit 2a4e035).
+Le travail est dans campagnes/quotidien.py et entretiens.py ; ici, le journal commun,
+les verrous, le reseau et le menage.
 """
 from __future__ import annotations
 
@@ -233,6 +233,9 @@ def etat() -> None:
     import quotidien
     print(f"{len(journal())} clip(s) publie(s)\n")
     quotidien.etat()
+    print(f"\nThinkerview : {len(stock())} clip(s) en reserve")
+    for score, vid, n, clip, _ in stock():
+        print(f"  score {score:>3}  {vid} #{n}  {clip.get('titre', '')[:52]}")
     if LOG.exists():
         print("\nderniers evenements :")
         for l in LOG.read_text(encoding="utf-8").splitlines()[-6:]:
@@ -252,13 +255,21 @@ def main() -> int:
             recoler(simuler)
     elif "--approvisionner" in sys.argv:
         with Verrou("approvisionner"):
+            import entretiens
             import quotidien
-            menage(simuler)          # les restes de l'ancien stock
-            quotidien.approvisionner(simuler)
+            menage(simuler)
+            try:
+                quotidien.approvisionner(simuler)
+            except Exception as e:                  # noqa: BLE001 (un souci de campagne ne prive pas du relais)
+                trace(f"campagnes : ECHEC de la preparation ({type(e).__name__}: {str(e)[:140]})")
+            entretiens.approvisionner(simuler)
     elif "--publier" in sys.argv:
         with Verrou("publier"):
+            import entretiens
             import quotidien
-            quotidien.publier(simuler)
+            if not quotidien.publier(simuler):
+                trace("aucun clip de campagne ne peut partir : Thinkerview prend le creneau")
+                entretiens.publier(simuler)
     else:
         print(__doc__)
         return 2

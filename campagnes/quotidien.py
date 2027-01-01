@@ -436,6 +436,8 @@ def reprendre() -> None:
 def _pret(f: dict, session: CR.Session) -> tuple[str | None, str | None]:
     """(campagne, None) si un post fait maintenant pourra etre soumis, sinon (None, raison)."""
     en_ligne = F.etat_en_ligne(f)
+    if not en_ligne.get("connu"):           # Wi-Fi coupe : publier() reessaie avant de ceder le creneau
+        raise requests.ConnectionError("la page de la campagne est illisible")
     raison = F.raison_d_arret(f, en_ligne)
     if raison:
         return None, raison
@@ -449,25 +451,26 @@ def _pret(f: dict, session: CR.Session) -> tuple[str | None, str | None]:
     return (None, raison) if raison else (c["id"], None)
 
 
-def publier(simuler: bool = False) -> None:
+def publier(simuler: bool = False) -> bool:
+    """Vrai si le creneau est pris (ou trop tot, ou sans reseau). Faux : Thinkerview peut le prendre."""
     if not simuler:
         reprendre()
     raison = P.trop_tot(S.journal())
     if raison:
         trace(raison + (" (ignore en simulation)" if simuler else ", on s'arrete"))
         if not simuler:
-            return
+            return True
     if not simuler:
         CT.passer(trace)                        # ceux que Gemini n'avait pas pu relire
     prets = clips("accepte")
     if not prets:
         trace(f"AUCUN CLIP VALIDE : rien a publier ({len(clips('a_valider'))} attendent ton OK dans l'appli)")
-        return
+        return False
     if not CR.connecte():
         trace("PAS PUBLIE : Content Rewards n'est pas connecte, le post ne serait pas paye")
-        return
+        return False
     if not simuler and not S.attendre_reseau():
-        return
+        return True
     session, vus = CR.Session(), {}
     for f, clip in prets:
         if f["id"] not in vus:
@@ -489,7 +492,7 @@ def publier(simuler: bool = False) -> None:
         if simuler:
             print(f"\n{titre_youtube(clip, f)}\n\n" + "\n\n".join(clip["legendes"].values()))
             trace("--simuler : rien n'est publie ni soumis")
-            return
+            return True
         if not E.modifier(clip["jeton"], si="accepte", etat="publication", posts={}):
             continue                                # refuse dans l'appli entre-temps
         posts: dict = {}
@@ -497,10 +500,16 @@ def publier(simuler: bool = False) -> None:
             _envoyer(f, clip, session, campagne, posts)
         finally:
             _conclure(clip, posts)
-        return
+        return True
+    return False
 
 
 # ------------------------------------------------------------------ etat (lu par soir.py et stats.py)
+def ouverte() -> bool:
+    """Une campagne peut-elle recevoir des clips en ce moment ? Sinon, c'est Thinkerview qui part."""
+    return CR.connecte() and any(not F.raison_d_arret(f, F.etat_en_ligne(f)) for f in E.fiches())
+
+
 def sources_restantes() -> int:
     """Sans reseau : les matchs deja apercus et pas encore utilises."""
     n = 0
