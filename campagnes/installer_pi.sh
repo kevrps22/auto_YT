@@ -79,6 +79,11 @@ fi
 
 echo "== Service"
 service | sudo tee "/etc/systemd/system/$nom.service" >/dev/null
+# Un entretien a telecharger puis a faire decouper depasse vite 2 h quand le Wi-Fi decroche.
+if systemctl cat clipper-appro.service >/dev/null 2>&1; then
+    sudo mkdir -p /etc/systemd/system/clipper-appro.service.d
+    printf '[Service]\nTimeoutStartSec=5h\n' | sudo tee /etc/systemd/system/clipper-appro.service.d/duree.conf >/dev/null
+fi
 sudo systemctl daemon-reload
 sudo systemctl enable "$nom"
 sudo systemctl restart "$nom"

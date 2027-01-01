@@ -155,7 +155,7 @@ Type=oneshot
 User=kevin
 WorkingDirectory=/home/kevin/auto_YT
 ExecStart=/home/kevin/auto_YT/.venv/bin/python youtube/soir.py --approvisionner
-TimeoutStartSec=7200
+TimeoutStartSec=5h
 ```
 
 `/etc/systemd/system/clipper-appro.timer` :

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime
@@ -39,6 +40,8 @@ LOG = C.MEDIA / "soir.log"
 
 
 def trace(msg: str) -> None:
+    # yt-dlp glisse un retour chariot et des couleurs dans ses erreurs : a l'ecran, le debut disparaissait
+    msg = re.sub(r"\x1b\[[\d;]*m|[\r\n]+", " ", msg)
     ligne = f"{datetime.now():%Y-%m-%d %H:%M}  {msg}"
     print(ligne, flush=True)
     LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -179,7 +182,6 @@ def attendre_reseau(max_min: int = 45) -> bool:
 def _nu(t: str) -> str:
     """Titre normalise : YouTube retouche la ponctuation, « physique : L'effet »
     devient « physique L'effet »."""
-    import re
     import unicodedata
     t = unicodedata.normalize("NFD", t.lower())
     t = "".join(c for c in t if unicodedata.category(c) != "Mn")

@@ -67,7 +67,13 @@ def candidates() -> list[dict]:
     # La plus vue ne fait pas la plus virale : Giraud (1,7 M de vues) a donne
     # des clips a 1 500, Ferrari des clips a 24 000. La liste choisie passe devant.
     rang = {v: i for i, v in enumerate(sources_choisies())}
-    return sorted(out, key=lambda x: rang.get(x["id"], len(rang)))
+    # une source deja en partie sur le disque passe en premier : sinon elle y resterait pour rien
+    return sorted(out, key=lambda x: (not deja_recu(x["id"]), rang.get(x["id"], len(rang))))
+
+
+def deja_recu(vid: str) -> int:
+    """Octets de cette source deja sur le disque, apres un telechargement ou un envoi interrompu."""
+    return sum(f.stat().st_size for f in C.SRC.glob(f"{vid}.*") if ".mp4" in f.name or ".m4a" in f.name)
 
 
 def sources_choisies() -> list[str]:
@@ -96,18 +102,18 @@ def approvisionner(simuler: bool = False) -> None:
     if reste > P.par_jour():
         S.trace("rien a faire, le stock tient encore")
         return
-    # Une source de deux heures pese jusqu'a 2 Go, et le rendu en ajoute autant en
-    # fichiers temporaires. Mieux vaut ne rien commencer que remplir la carte et
-    # planter en plein travail.
-    libre = shutil.disk_usage(C.MEDIA if C.MEDIA.exists() else C.ROOT).free
-    if libre < 5e9:
-        S.trace(f"ESPACE INSUFFISANT : {libre / 1e9:.1f} Go libres, il en faut 5")
-        return
-    choix = candidates()
+    choix = G.insister(candidates)
     if not choix:
         S.trace("AUCUNE source disponible : catalogue epuise ou API injoignable")
         return
     src = choix[0]
+    # Une source de deux heures pese jusqu'a 2 Go, et le rendu en ajoute autant en
+    # fichiers temporaires. Mieux vaut ne rien commencer que remplir la carte et
+    # planter en plein travail.
+    libre = shutil.disk_usage(C.MEDIA if C.MEDIA.exists() else C.ROOT).free + deja_recu(src["id"])
+    if libre < 5e9:
+        S.trace(f"ESPACE INSUFFISANT : {libre / 1e9:.1f} Go libres, il en faut 5")
+        return
     S.trace(f"nouvelle source : {src['titre'][:60]} ({src['vues']} vues)")
     if simuler:
         S.trace("--simuler : la source n'est ni telechargee ni envoyee")

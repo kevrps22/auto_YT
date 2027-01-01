@@ -60,6 +60,18 @@ def _api(methode: str, chemin: str, **kw) -> requests.Response:
     return r
 
 
+def insister(faire, essais: int = 10):
+    """Recommence apres une coupure du Wi-Fi. Reserve aux etapes rejouables sans doublon."""
+    for essai in range(1, essais + 1):
+        try:
+            return faire()
+        except requests.RequestException as e:
+            if essai == essais:
+                raise
+            print(f"  coupure ({type(e).__name__}), reprise {essai}/{essais - 1}", flush=True)
+            time.sleep(min(60, 10 * essai))
+
+
 def release(vid: str, titre: str = "") -> dict:
     tag = f"clipper-{vid}"
     r = _api("GET", f"/releases/tags/{tag}")
@@ -121,19 +133,19 @@ def _supprimer(rel: dict, nom: str) -> None:
 
 def _envoyer(rel: dict, nom: str, fichier: Path, debut: int, longueur: int,
              etiquette: str = "") -> None:
-    for essai in range(1, 4):
+    for essai in range(1, 9):
         corps = _Tranche(fichier, debut, longueur, etiquette)
         try:
             _api("POST", rel["upload_url"].split("{")[0], params={"name": nom}, data=corps,
-                 timeout=None, headers={"Content-Type": "application/octet-stream"})
+                 timeout=(30, 300), headers={"Content-Type": "application/octet-stream"})
             return
         except (RuntimeError, requests.RequestException) as e:
-            print(f"    echec ({str(e)[:90]}) -> essai {essai}/3", flush=True)
+            print(f"    echec ({str(e)[:90]}) -> essai {essai}/8", flush=True)
             _supprimer(rel, nom)                      # une tranche incomplete bloquerait le nom
             time.sleep(5 * essai)
         finally:
             corps.close()
-    raise RuntimeError(f"Envoi impossible apres 3 essais : {nom}")
+    raise RuntimeError(f"Envoi impossible apres 8 essais : {nom}")
 
 
 def _empreinte(fichier: Path) -> str:
@@ -216,10 +228,19 @@ _lance_a: dict[str, str] = {}
 
 def lancer(vid: str, n: int = 4, rechoisir: bool = False) -> None:
     depart = datetime.now(timezone.utc) - timedelta(seconds=60)   # marge d'horloge
-    _api("POST", f"/actions/workflows/{WORKFLOW}/dispatches", json={
-        "ref": BRANCHE, "inputs": {"video_id": vid, "n": str(n),
-                                   "rechoisir": "true" if rechoisir else "false"}})
     _lance_a[vid] = depart.strftime("%Y-%m-%dT%H:%M:%SZ")
+    essais = []
+
+    def demander() -> None:
+        # coupure pendant la demande : elle a pu passer quand meme, on ne lance pas deux rendus
+        if essais and dernier_run(vid):
+            return
+        essais.append(1)
+        _api("POST", f"/actions/workflows/{WORKFLOW}/dispatches", json={
+            "ref": BRANCHE, "inputs": {"video_id": vid, "n": str(n),
+                                       "rechoisir": "true" if rechoisir else "false"}})
+
+    insister(demander)
     print(f"Rendu lance sur GitHub pour {vid}.")
 
 
@@ -240,7 +261,7 @@ def suivre(vid: str, pause: int = 60) -> dict:
     """Attend la fin du dernier rendu de cette video, en affichant l'etape en cours."""
     run, etape_vue = None, None
     for _ in range(10):                               # le run met quelques secondes a apparaitre
-        run = dernier_run(vid)
+        run = insister(lambda: dernier_run(vid))
         if run:
             break
         time.sleep(6)
@@ -268,6 +289,10 @@ def suivre(vid: str, pause: int = 60) -> dict:
 
 
 def recuperer(vid: str, dest: Path | None = None) -> dict:
+    return insister(lambda: _recuperer(vid, dest))          # un clip deja complet n'est pas repris
+
+
+def _recuperer(vid: str, dest: Path | None = None) -> dict:
     dest = dest or C.OUT
     dest.mkdir(parents=True, exist_ok=True)
     rel = _api("GET", f"/releases/tags/clipper-{vid}")
@@ -280,7 +305,8 @@ def recuperer(vid: str, dest: Path | None = None) -> dict:
     voulus = [a for a in rel.json()["assets"]
               if a["name"] == f"{vid}.json" or a["name"] in travail
               or (a["name"].startswith(f"{vid}_") and a["name"].endswith(".mp4"))]
-    for a in voulus:
+    # l'index en dernier : c'est lui qui fait entrer les clips en reserve, ils doivent etre complets
+    for a in sorted(voulus, key=lambda a: a["name"] == f"{vid}.json"):
         cible = (C.SRC if a["name"] in travail else dest) / a["name"]
         cible.parent.mkdir(parents=True, exist_ok=True)
         if cible.exists() and cible.stat().st_size == a["size"]:
@@ -302,13 +328,13 @@ def envoyer(url: str, n: int = 4, avec_cache: bool = True) -> str:
     print(f"Source : {meta['titre']} ({meta['chaine']}) · {meta['licence']}")
     if "creative" not in (meta.get("licence") or "").lower():
         print("ATTENTION : licence YouTube standard, les clips seront marques NON publiables.")
-    rel = release(meta["id"], meta["titre"])
-    deposer(rel, src.with_suffix(".info.json"))
+    rel = insister(lambda: release(meta["id"], meta["titre"]))
+    insister(lambda: deposer(rel, src.with_suffix(".info.json")))
     if avec_cache:                                    # une transcription faite sur le PC evite des heures
         for ext in (".words.json", ".scenes.txt"):
             if src.with_suffix(ext).exists():
-                deposer(rel, src.with_suffix(ext))
-    deposer(rel, src)
+                insister(lambda: deposer(rel, src.with_suffix(ext)))
+    insister(lambda: deposer(rel, src))
     lancer(meta["id"], n)
     return meta["id"]
 

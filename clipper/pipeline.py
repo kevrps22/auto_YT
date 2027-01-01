@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -43,6 +45,19 @@ def assurer_ffmpeg() -> None:
     raise RuntimeError("ffmpeg introuvable : installe-le avec  winget install Gyan.FFmpeg")
 
 
+def _tenace(faire, seulement: str = "", essais: int = 10):
+    """Recommence apres une coupure ; « seulement » laisse passer les refus definitifs (video privee...)."""
+    from yt_dlp.utils import DownloadError
+    for essai in range(1, essais + 1):
+        try:
+            return faire()
+        except DownloadError as e:
+            if essai == essais or not re.search(seulement, str(e)):
+                raise
+            print(f"  YouTube coupe, reprise {essai}/{essais - 1}", flush=True)
+            time.sleep(30)
+
+
 def telecharger(url: str, suivi: Suivi) -> tuple[Path, dict]:
     import yt_dlp
     a, b = _borne("telechargement")
@@ -62,9 +77,11 @@ def telecharger(url: str, suivi: Suivi) -> tuple[Path, dict]:
     SRC.mkdir(exist_ok=True)
     opts = {"format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]",
             "merge_output_format": "mp4", "outtmpl": str(SRC / "%(id)s.%(ext)s"),
-            "progress_hooks": [hook], "quiet": True, "no_warnings": True, "noprogress": True}
+            "progress_hooks": [hook], "quiet": True, "no_warnings": True, "noprogress": True,
+            # sans ces reglages, yt-dlp abandonne a la premiere coupure (01/01, Wi-Fi du Pi)
+            "retries": 20, "fragment_retries": 20, "extractor_retries": 5, "socket_timeout": 60}
     with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+        info = _tenace(lambda: ydl.extract_info(url, download=False), r"(?i)timed? ?out|connection|resolve|unreachable|reset|EOF")
         dst = SRC / f"{info['id']}.mp4"
         meta = {"id": info["id"], "titre": info.get("title", ""),
                 "chaine": info.get("uploader") or info.get("channel", ""),
@@ -76,7 +93,7 @@ def telecharger(url: str, suivi: Suivi) -> tuple[Path, dict]:
             suivi("telechargement", b, "deja telechargee")
         else:
             suivi("telechargement", a, meta["titre"])
-            ydl.download([meta["url"]])
+            _tenace(lambda: ydl.download([meta["url"]]))    # chaque essai repart de ce qui est deja recu
     return dst, meta
 
 
