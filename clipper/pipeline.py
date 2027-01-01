@@ -54,7 +54,7 @@ def _tenace(faire, seulement: str = "", essais: int = 10):
         except DownloadError as e:
             if essai == essais or not re.search(seulement, str(e)):
                 raise
-            print(f"  YouTube coupe, reprise {essai}/{essais - 1}", flush=True)
+            print(f"  YouTube coupe ou refuse, reprise {essai}/{essais - 1}", flush=True)
             time.sleep(30)
 
 
@@ -75,25 +75,39 @@ def telecharger(url: str, suivi: Suivi) -> tuple[Path, dict]:
                       f"{d.get('downloaded_bytes', 0) / 1e6:.0f} / {total / 1e6:.0f} Mo")
 
     SRC.mkdir(exist_ok=True)
-    opts = {"format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080]",
+    # « Premium » : la meme image en 4 Go au lieu de 1,2, de quoi remplir la carte du Pi
+    opts = {"format": "bv*[height<=1080][ext=mp4][format_note!*=?Premium]+ba[ext=m4a]/b[height<=1080]",
             "merge_output_format": "mp4", "outtmpl": str(SRC / "%(id)s.%(ext)s"),
             "progress_hooks": [hook], "quiet": True, "no_warnings": True, "noprogress": True,
             # sans ces reglages, yt-dlp abandonne a la premiere coupure (01/01, Wi-Fi du Pi)
             "retries": 20, "fragment_retries": 20, "extractor_retries": 5, "socket_timeout": 60}
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = _tenace(lambda: ydl.extract_info(url, download=False), r"(?i)timed? ?out|connection|resolve|unreachable|reset|EOF")
-        dst = SRC / f"{info['id']}.mp4"
-        meta = {"id": info["id"], "titre": info.get("title", ""),
-                "chaine": info.get("uploader") or info.get("channel", ""),
-                "duree_source": info.get("duration"), "url": info.get("webpage_url", url),
-                "licence": info.get("license") or "Licence YouTube standard"}
-        dst.with_suffix(".info.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1),
-                                                 encoding="utf-8")
-        if dst.exists():
-            suivi("telechargement", b, "deja telechargee")
-        else:
-            suivi("telechargement", a, meta["titre"])
-            _tenace(lambda: ydl.download([meta["url"]]))    # chaque essai repart de ce qui est deja recu
+
+    def session(faire):
+        # une session neuve a chaque essai : quand YouTube en refuse une (erreur 403), c'est jusqu'au bout
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            return faire(ydl)
+
+    def nettoyer(garder=()) -> None:
+        for p in SRC.glob(f"{info['id']}.f*"):          # morceaux d'un essai fait dans un autre format
+            if p.name.split(".")[1][1:] not in garder:
+                p.unlink()
+
+    info = _tenace(lambda: session(lambda y: y.extract_info(url, download=False)),
+                   r"(?i)timed? ?out|connection|resolve|unreachable|reset|EOF")
+    dst = SRC / f"{info['id']}.mp4"
+    meta = {"id": info["id"], "titre": info.get("title", ""),
+            "chaine": info.get("uploader") or info.get("channel", ""),
+            "duree_source": info.get("duration"), "url": info.get("webpage_url", url),
+            "licence": info.get("license") or "Licence YouTube standard"}
+    dst.with_suffix(".info.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1),
+                                             encoding="utf-8")
+    if dst.exists():
+        suivi("telechargement", b, "deja telechargee")
+    else:
+        suivi("telechargement", a, meta["titre"])
+        nettoyer([f["format_id"] for f in info.get("requested_formats") or []])
+        _tenace(lambda: session(lambda y: y.download([meta["url"]])))     # repart de ce qui est deja recu
+        nettoyer()
     return dst, meta
 
 

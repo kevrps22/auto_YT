@@ -162,6 +162,32 @@ class Coupures(unittest.TestCase):
         self.assertGreater(len(recus), 21)                      # plus de coupures que les reprises de yt-dlp seul
         self.assertGreater(max(recus), 2_500_000)
 
+    def test_session_neuve_apres_un_refus(self):
+        import yt_dlp
+        sessions = []
+
+        class Faux:
+            def __init__(self, _):
+                sessions.append(self)
+                self.refuse = len(sessions) < 4                 # la 1re lit la page, les deux suivantes sont refusees
+
+            __enter__ = lambda s: s
+            __exit__ = lambda *_: None
+            extract_info = lambda s, *_, **k: {"id": "v", "requested_formats": [{"format_id": "399"}, {"format_id": "140"}]}
+
+            def download(s, _):
+                if s.refuse:
+                    raise yt_dlp.utils.DownloadError("HTTP Error 403: Forbidden")
+                self.assertEqual([f.name for f in self.d.glob("v.f*")], ["v.f399.mp4.part"])
+                (self.d / "v.mp4").write_bytes(b"x")
+
+        for n in ("v.f399.mp4.part", "v.f616.mp4.part", "w.f616.mp4.part"):
+            (self.d / n).write_bytes(b"x")
+        with mock.patch.object(PL, "SRC", self.d), mock.patch.object(yt_dlp, "YoutubeDL", Faux):
+            PL.telecharger("u", lambda *_: None)
+        self.assertEqual(len(sessions), 4)
+        self.assertEqual(sorted(f.name for f in self.d.iterdir()), ["v.info.json", "v.mp4", "w.f616.mp4.part"])
+
     def test_video_refusee_sans_attendre(self):
         from yt_dlp.utils import DownloadError
         appels = mock.Mock(side_effect=DownloadError("Private video"))
