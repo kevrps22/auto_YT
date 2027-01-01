@@ -1,0 +1,27 @@
+{
+ "id": "mumford-stapleton",
+ "nom": "Mumford & Sons / Chris Stapleton Live Performance",
+ "url": "https://contentrewards.com/c/campaigns/ab601e43-9404-4375-8e1e-2b49db1aef26",
+ "active": false,
+ "note": "elle exige une page de musique, des textes en anglais, un public surtout Tier 1, et d'envoyer soi-meme les statistiques filmees de chaque video",
+ "langue": "anglais",
+ "sources_autorisees": [
+  "dropbox.com"
+ ],
+ "consignes": [
+  "Extraits du concert, son d'origine, texte a l'ecran obligatoire."
+ ],
+ "duree": [
+  8,
+  40
+ ],
+ "divulgation": {
+  "ecran": "Publicité",
+  "legende": "#ad"
+ },
+ "plateformes": {
+  "youtube": {},
+  "instagram": {}
+ },
+ "budget_min_restant": 300
+}
